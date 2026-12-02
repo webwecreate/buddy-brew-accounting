@@ -7,6 +7,7 @@
 2. สรุป scope ของ task รอบนี้ให้ผู้ใช้ยืนยันก่อนลงมือ
 
 ## Conventions
+- ฟอนต์ของ dashboard และทุกหน้าเว็บ/กราฟ/tooltip/mockup = **Noto Sans Thai เท่านั้น** (กฎเจ้าของ 2026-12-01; ห้าม Kanit/Itim) ใช้น้ำหนักแสดงความเน้น (Bold)
 - แก้ schema → migration ใหม่เสมอ (ห้ามแก้ไฟล์เก่า) → ตรวจว่า enable RLS แล้วต้องมี **policy จริง** ด้วย ไม่ใช่แค่ grant
 - ค่าที่คำนวณจาก aggregation ของ child table ที่แก้ไขได้เรื่อยๆ (เช่น ยอดรวมใบเสร็จ, ยอดผ่อนสะสม) → ใช้ trigger เหมือน `recalc_expense_amount()`/`recalc_liability_paid_amount()`
 - ค่าที่คำนวณล้วนๆ ไม่มี child table ให้ aggregate (เช่น ค่าเสื่อมราคาทรัพย์สิน) → คำนวณฝั่ง client ตอนแสดงผลเท่านั้น ไม่ต้อง store
