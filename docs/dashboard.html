@@ -1730,7 +1730,10 @@ function buyData() {
   const list = Object.entries(lines).map(([id, ls]) => {
     const p = D.prodById[id];
     ls.sort((a, b) => b.date.localeCompare(a.date) || b.no - a.no);
-    const L = ls[0], units = ls.reduce((t, x) => t + x.units, 0), spent = ls.reduce((t, x) => t + x.total, 0), avg = spent / units;
+    // latest price = every line bought on the latest purchase date together (same rule as the back office)
+    const day = ls.filter(x => x.date === ls[0].date), lu = day.reduce((t, x) => t + x.units, 0), lt = day.reduce((t, x) => t + x.total, 0);
+    const L = { date: ls[0].date, units: lu, total: lt, per: lt / lu };
+    const units = ls.reduce((t, x) => t + x.units, 0), spent = ls.reduce((t, x) => t + x.total, 0), avg = spent / units;
     const recent = ls.filter(x => x.date >= since), first = ls[ls.length - 1].date;
     const months = Math.max(1, Math.min(6, (dn(last) - dn(first < since ? since : first)) / 30.4));
     const perMonth = recent.length ? recent.reduce((t, x) => t + x.units, 0) / months : null;

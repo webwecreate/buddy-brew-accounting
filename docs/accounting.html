@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Buddy Brew Accounting</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/papaparse@5/papaparse.min.js"></script>
@@ -19,7 +21,7 @@
   @media (min-width: 600px) { :root { --page-w:min(1280px, 100%); } }
   *, *::before, *::after { box-sizing: border-box; }
   html, body { max-width: 100%; overflow-x: hidden; }
-  body { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; background: var(--surface-0); margin:0; padding: 24px 16px 64px; color: var(--text-primary); }
+  body { font-family: "Noto Sans Thai", sans-serif; background: var(--surface-0); margin:0; padding: 24px 16px 64px; color: var(--text-primary); }
   button { padding: 8px 14px; border-radius: 8px; border: 0.5px solid var(--border-strong); background: #fff; cursor:pointer; font-size:14px; color: var(--text-primary); font-family: inherit; }
   button:hover { background: var(--surface-1); }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -54,6 +56,24 @@
   .expense-item-card .cat-badge { font-size:11px; color:var(--text-secondary); background:var(--surface-1); border-radius:999px; padding:2px 8px; white-space:nowrap; }
   .expense-item-card .sub-line { font-size:12px; color:var(--text-secondary); margin-top:4px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
 input[type="file"] { scroll-margin-top: 90px; }
+  .prod-tools { display:flex; flex-direction:column; gap:8px; margin-bottom:10px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; }
+  .chips button { padding:4px 11px; font-size:12.5px; border-radius:999px; }
+  .chips button.on { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .chips button small { opacity:.75; margin-left:4px; font-size:11px; }
+  .prod-row { border:0.5px solid var(--border); border-radius:8px; padding:9px 12px; margin-bottom:6px; }
+  .prod-row.off { opacity:.6; }
+  .prod-row .top-line { display:flex; justify-content:space-between; align-items:flex-start; gap:10px; }
+  .prod-row .nm { font-size:14px; font-weight:500; min-width:0; }
+  .prod-row .pr { text-align:right; white-space:nowrap; font-size:14px; }
+  .prod-row .sub-line { font-size:12px; color:var(--text-secondary); margin-top:3px; display:flex; justify-content:space-between; align-items:flex-end; gap:8px; }
+  .prod-row .acts { display:flex; gap:6px; flex:none; }
+  .prod-row .acts button { padding:2px 10px; font-size:12px; }
+  .ptag { display:inline-block; font-size:11px; font-weight:400; border-radius:999px; padding:1px 8px; margin-right:6px; vertical-align:1px; background:var(--surface-1); color:var(--text-secondary); white-space:nowrap; }
+  .ptag.pack { background:#e8f0fb; color:#1d4f8f; } .ptag.raw { background:#eef5e6; color:#3b6d11; }
+  .ptag.bean { background:#f6ece2; color:#7a4512; } .ptag.matcha { background:#e3f4ec; color:#0f6e56; }
+  .ptag.up { background:#fdf1d8; color:#7a5200; margin:0 0 0 4px; }
+  #product-form.inline { border:1px solid var(--accent); border-radius:8px; padding:12px; margin:0 0 10px; }
 </style>
 </head>
 <body>
@@ -429,22 +449,33 @@ input[type="file"] { scroll-margin-top: 90px; }
         </div>
         <div class="field"><label>อัตราแปลง (1 หน่วยซื้อ = กี่หน่วยใช้งาน)</label><input id="product-conversion" type="number" min="0.0001" step="any" value="1"></div>
         <div class="row">
-          <div class="field"><label>ชื่อในสูตร (ถ้ามี)</label><input id="product-recipe-name" type="text" placeholder="เช่น นมสด, แก้ว/ฝา/หลอด"></div>
+          <div class="field"><label>ชื่อในสูตร (ถ้ามี)</label><input id="product-recipe-name" type="text" list="recipe-name-list" placeholder="เช่น นมสด, แก้ว/ฝา/หลอด"><datalist id="recipe-name-list"></datalist></div>
           <div class="field"><label>ใช้ต่อแก้ว (ถ้าใช้ทุกแก้ว)</label><input id="product-per-cup" type="number" min="0" step="any" placeholder="เช่น 1 สำหรับหลอด"></div>
         </div>
+        <p class="muted" id="product-group-hint" style="margin:-6px 0 10px;"></p>
         <div class="field"><label>โน้ต (ถ้ามี)</label><textarea id="product-note" rows="2"></textarea></div>
+        <label style="display:flex; gap:6px; align-items:center; font-size:13px; color:var(--text-primary); margin-bottom:12px;"><input id="product-active" type="checkbox" checked style="width:auto;"> ยังใช้อยู่ (ไม่ติ๊ก = เลิกใช้: ซ่อนจากรายการตอนคีย์บิล ประวัติยังอยู่)</label>
         <div class="row">
           <button id="save-product-btn" class="primary" style="flex:1;">บันทึก</button>
+          <button id="delete-product-btn" type="button" style="display:none; flex:0 0 auto; color:var(--danger);">ลบสินค้า</button>
           <button id="cancel-product-edit-btn" type="button" style="display:none; flex:0 0 auto;">ยกเลิก</button>
         </div>
         <div id="product-save-banner" style="display:none; margin-top:10px;"></div>
       </div>
-      <div class="table-scroll">
-        <table>
-          <thead><tr><th>ชื่อ</th><th>หน่วยซื้อ → ใช้งาน</th><th>อัตราแปลง</th><th>ราคาล่าสุด/หน่วยใช้งาน</th><th></th></tr></thead>
-          <tbody id="product-list-tbody"></tbody>
-        </table>
+      <div id="product-form-home"></div>
+      <div class="prod-tools">
+        <input id="product-search" type="search" placeholder="ค้นหาชื่อสินค้า หรือชื่อในสูตร เช่น หลอด นม">
+        <div class="chips" id="product-group-chips"></div>
+        <div class="chips" id="product-status-chips"></div>
+        <div class="row" style="align-items:center;">
+          <span class="muted" id="product-count"></span>
+          <select id="product-sort" style="flex:0 0 auto; width:auto; padding:4px 8px; font-size:12.5px;">
+            <option value="recent">เรียง: ซื้อล่าสุดก่อน</option>
+            <option value="name">เรียง: ชื่อ ก–ฮ</option>
+          </select>
+        </div>
       </div>
+      <div id="product-list"></div>
     </div>
 
     <div class="card">
@@ -3059,15 +3090,19 @@ function resetProductForm() {
   document.getElementById('product-recipe-name').value = '';
   document.getElementById('product-per-cup').value = '';
   document.getElementById('product-note').value = '';
+  document.getElementById('product-active').checked = true;
   document.getElementById('save-product-btn').textContent = 'บันทึก';
   document.getElementById('cancel-product-edit-btn').style.display = 'none';
+  document.getElementById('delete-product-btn').style.display = 'none';
+  homeProductForm();
+  updateProductGroupHint();
 }
 
 document.getElementById('toggle-product-form-btn').addEventListener('click', () => {
   const form = document.getElementById('product-form');
   const opening = form.style.display === 'none';
-  if (opening) resetProductForm();
-  form.style.display = opening ? 'block' : 'none';
+  if (opening || form.classList.contains('inline')) { resetProductForm(); form.style.display = 'block'; return; }
+  form.style.display = 'none';
 });
 
 document.getElementById('cancel-product-edit-btn').addEventListener('click', () => {
@@ -3085,10 +3120,22 @@ function startEditProduct(product) {
   document.getElementById('product-recipe-name').value = product.recipe_name || '';
   document.getElementById('product-per-cup').value = product.per_cup || '';
   document.getElementById('product-note').value = product.note || '';
+  document.getElementById('product-active').checked = product.active !== false;
   document.getElementById('save-product-btn').textContent = 'บันทึกการแก้ไข';
   document.getElementById('cancel-product-edit-btn').style.display = 'inline-block';
-  document.getElementById('product-form').style.display = 'block';
-  document.getElementById('product-form').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  document.getElementById('delete-product-btn').style.display = 'inline-block';
+  document.getElementById('product-save-banner').style.display = 'none';
+  updateProductGroupHint();
+  // edit right under the product's row, so a long list never has to be scrolled back up
+  const form = document.getElementById('product-form'), row = document.getElementById('prod-row-' + product.id);
+  if (row) { row.after(form); form.classList.add('inline'); }
+  form.style.display = 'block';
+  form.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+function homeProductForm() {
+  const form = document.getElementById('product-form');
+  if (form.classList.contains('inline')) { document.getElementById('product-form-home').before(form); form.classList.remove('inline'); }
 }
 
 function populateProductCategorySelect() {
@@ -3131,75 +3178,133 @@ function normalizeVendorGuess(raw) {
   return historyMatch || trimmed;
 }
 
-async function loadProducts() {
-  const { data: products } = await sbClient.from('products').select('*').eq('active', true).order('name');
-  productsList = products || [];
+// Product groups (same as the dashboard tab "ของที่ซื้อ"): from the expense category + the name used in recipes
+const PROD_GROUPS = [['all', 'ทั้งหมด'], ['pack', 'บรรจุภัณฑ์'], ['raw', 'วัตถุดิบ'], ['bean', 'เมล็ดกาแฟ'], ['matcha', 'มัทฉะ'], ['other', 'อื่นๆ']];
+const PROD_STATUS = [['active', 'ใช้อยู่'], ['nobill', 'ยังไม่มีบิล'], ['up', 'ล่าสุดแพงขึ้น'], ['off', 'เลิกใช้'], ['any', 'ทุกสถานะ']];
+const PROD_UP = 0.10;   // latest price per usage unit this much above the average = "ล่าสุดแพงขึ้น" (same as the dashboard)
+const productFilter = { q: '', g: 'all', s: 'active', sort: 'recent' };
+let allProducts = [], productStats = {};
+function productGroup(p) {
+  const r = p.recipe_name || '', c = expenseCategories.find(x => x.id === p.category_id)?.key;
+  return r.startsWith('เมล็ดกาแฟ') ? 'bean' : r.startsWith('มัทฉะ') ? 'matcha' : c === 'packaging' ? 'pack' : c === 'raw_materials' ? 'raw' : 'other';
+}
+function updateProductGroupHint() {
+  const el = document.getElementById('product-group-hint'); if (!el) return;
+  const g = productGroup({ recipe_name: document.getElementById('product-recipe-name').value.trim(), category_id: document.getElementById('product-category').value });
+  el.textContent = `กลุ่ม: ${PROD_GROUPS.find(x => x[0] === g)[1]} · คิดจากหมวดและชื่อในสูตร (ชื่อในสูตรขึ้นต้นด้วย "เมล็ดกาแฟ" หรือ "มัทฉะ" = กลุ่มนั้น)`;
+}
+['product-recipe-name', 'product-category'].forEach(id => document.getElementById(id).addEventListener('input', updateProductGroupHint));
 
-  // latest linked expense_item per product, to show a real "price per usage unit" example
-  const latestByProduct = {};
-  if (productsList.length) {
-    // ordering by an embedded table does not order the parent rows, so pick the latest line here
+async function loadProducts() {
+  const { data: products } = await sbClient.from('products').select('*').order('name');
+  allProducts = products || [];
+  productsList = allProducts.filter(p => p.active !== false);   // pickers and name matching use products still in use
+
+  // per product: latest purchase (by date), average price per usage unit, number of bills
+  productStats = {};
+  if (allProducts.length) {
     const { data: linkedItems } = await sbClient.from('expense_items')
       .select('product_id, quantity, unit_price, usage_qty, expenses!inner(expense_date)')
       .not('product_id', 'is', null)
       .range(0, 9999);
-    const byId = Object.fromEntries(productsList.map(p => [p.id, p]));
+    const byId = Object.fromEntries(allProducts.map(p => [p.id, p]));
     (linkedItems || []).forEach(row => {
-      const cur = latestByProduct[row.product_id];
-      if (!cur || row.expenses.expense_date > cur.date)
-        latestByProduct[row.product_id] = { date: row.expenses.expense_date, per: linePerUsage(row, byId[row.product_id]) };
+      const p = byId[row.product_id]; if (!p) return;
+      const units = lineUsageQty(row, p), total = Number(row.quantity) * Number(row.unit_price);
+      const st = productStats[p.id] || (productStats[p.id] = { n: 0, units: 0, total: 0, date: '', lu: 0, lt: 0, per: null });
+      st.n++; if (!(units > 0)) return;
+      st.units += units; st.total += total;
+      // latest price = every line bought on the latest purchase date together (same rule as the dashboard)
+      const d = row.expenses.expense_date;
+      if (d > st.date) { st.date = d; st.lu = 0; st.lt = 0; }
+      if (d === st.date) { st.lu += units; st.lt += total; st.per = st.lt / st.lu; }
     });
+    Object.values(productStats).forEach(st => { st.avg = st.units ? st.total / st.units : null; st.up = st.avg && st.per != null && st.n > 1 ? (st.per - st.avg) / st.avg : 0; });
   }
-
-  document.getElementById('product-list-tbody').innerHTML = productsList.map(p => {
-    const latest = latestByProduct[p.id];
-    const perUsage = latest && latest.per != null
-      ? `${moneyPerUnit(latest.per)} / ${p.usage_unit_label}${p.per_cup ? `<br><span class="muted">ต่อแก้ว ${moneyPerUnit(latest.per * p.per_cup)}</span>` : ''}<br><span class="muted">${thaiDateStr(latest.date)}</span>`
-      : '—';
-    return `
-      <tr>
-        <td>${p.name}</td>
-        <td>${p.purchase_unit_label} → ${p.usage_unit_label}</td>
-        <td>${p.conversion_qty}</td>
-        <td>${perUsage}</td>
-        <td style="white-space:nowrap;">
-          <button data-id="${p.id}" class="view-product-history-btn" type="button">ดูประวัติ</button>
-          <button data-id="${p.id}" class="edit-product-btn" type="button">แก้ไข</button>
-          <button data-id="${p.id}" class="delete-product-btn" type="button">ลบ</button>
-        </td>
-      </tr>
-      <tr id="product-history-row-${p.id}" style="display:none;"><td colspan="5"></td></tr>
-    `;
-  }).join('');
-
-  document.querySelectorAll('.edit-product-btn').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const product = productsList.find(p => p.id === btn.dataset.id);
-      if (product) startEditProduct(product);
-    });
-  });
-
-  document.querySelectorAll('.view-product-history-btn').forEach(btn => {
-    btn.addEventListener('click', () => toggleProductHistory(btn.dataset.id));
-  });
-
-  document.querySelectorAll('.delete-product-btn').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      btn.disabled = true;
-      const { count } = await sbClient.from('expense_items').select('id', { count: 'exact', head: true }).eq('product_id', btn.dataset.id);
-      const msg = count > 0
-        ? `สินค้านี้มีรายการรายจ่ายที่ผูกไว้แล้ว ${count} รายการ การลบจะทำให้รายการเหล่านั้น "ไม่ผูกกับสินค้าใด" อีก (ไม่ได้ลบรายการรายจ่ายที่ผูกไว้) ต้องการลบจริงหรือไม่?`
-        : 'ลบสินค้านี้ถาวร? การลบไม่สามารถย้อนกลับได้';
-      if (!confirm(msg)) { btn.disabled = false; return; }
-      await sbClient.from('products').delete().eq('id', btn.dataset.id);
-      loadProducts();
-    });
-  });
+  document.getElementById('recipe-name-list').innerHTML = [...new Set(allProducts.map(p => p.recipe_name).filter(Boolean))]
+    .sort((x, y) => x.localeCompare(y, 'th')).map(r => `<option value="${escapeHtml(r)}">`).join('');
+  renderProductList();
 
   populateProductLinkSelect();
   populateItemNameDatalist();
   await loadUnlinkedItems();
 }
+
+function productMatchesStatus(p, s) {
+  const st = productStats[p.id];
+  if (s === 'active') return p.active !== false;
+  if (s === 'off') return p.active === false;
+  if (s === 'nobill') return !st;
+  if (s === 'up') return p.active !== false && !!st && st.up >= PROD_UP;
+  return true;
+}
+function renderProductList() {
+  homeProductForm();
+  const f = productFilter, q = f.q.trim().toLowerCase();
+  const inQuery = p => !q || (p.name + ' ' + (p.recipe_name || '') + ' ' + (p.note || '')).toLowerCase().includes(q);
+  const inGroup = (p, g) => g === 'all' || productGroup(p) === g;
+  // each chip shows how many products it would list with the other filters kept
+  document.getElementById('product-group-chips').innerHTML = PROD_GROUPS.map(([k, t]) => {
+    const n = allProducts.filter(p => inQuery(p) && productMatchesStatus(p, f.s) && inGroup(p, k)).length;
+    return `<button type="button" data-g="${k}" class="${f.g === k ? 'on' : ''}">${t}<small>${n}</small></button>`;
+  }).join('');
+  document.getElementById('product-status-chips').innerHTML = PROD_STATUS.map(([k, t]) => {
+    const n = allProducts.filter(p => inQuery(p) && productMatchesStatus(p, k) && inGroup(p, f.g)).length;
+    return `<button type="button" data-s="${k}" class="${f.s === k ? 'on' : ''}">${t}<small>${n}</small></button>`;
+  }).join('');
+  const rows = allProducts.filter(p => inQuery(p) && productMatchesStatus(p, f.s) && inGroup(p, f.g));
+  if (f.sort === 'recent') rows.sort((x, y) => (productStats[y.id]?.date || '').localeCompare(productStats[x.id]?.date || '') || x.name.localeCompare(y.name, 'th'));
+  else rows.sort((x, y) => x.name.localeCompare(y.name, 'th'));
+  if (q) rows.sort((x, y) => y.name.toLowerCase().includes(q) - x.name.toLowerCase().includes(q));   // name matches first
+  document.getElementById('product-count').textContent = `แสดง ${rows.length} จาก ${allProducts.length} สินค้า`;
+  const label = g => PROD_GROUPS.find(x => x[0] === g)[1];
+  document.getElementById('product-list').innerHTML = rows.length ? rows.map(p => {
+    const st = productStats[p.id], g = productGroup(p), u = escapeHtml(p.usage_unit_label);
+    const price = st && st.per != null
+      ? `${moneyPerUnit(st.per)}<span class="muted">/${u}</span>${p.per_cup ? `<div class="muted">ต่อแก้ว ${moneyPerUnit(st.per * p.per_cup)}</div>` : ''}`
+      : '<span class="muted">ยังไม่มีบิล</span>';
+    const upTag = st && st.up >= PROD_UP ? `<span class="ptag up">ล่าสุดแพงขึ้น ${Math.round(st.up * 100)}%</span>` : '';
+    const facts = [`${escapeHtml(p.purchase_unit_label)} → ${u} (×${fmtQty(p.conversion_qty)})`, p.per_cup ? `ใช้ต่อแก้ว ${fmtQty(p.per_cup)}` : '', p.recipe_name ? `สูตร: ${escapeHtml(p.recipe_name)}` : ''].filter(Boolean).join(' · ');
+    return `
+      <div class="prod-row ${p.active === false ? 'off' : ''}" id="prod-row-${p.id}">
+        <div class="top-line">
+          <div class="nm"><span class="ptag ${g}">${label(g)}</span>${escapeHtml(p.name)}${p.active === false ? ' <span class="muted">(เลิกใช้)</span>' : ''}${upTag}</div>
+          <div class="pr">${price}</div>
+        </div>
+        <div class="sub-line">
+          <span>${facts}${st ? `<br>ล่าสุด ${thaiDateStr(st.date)} · ${st.n} บิล` : ''}</span>
+          <span class="acts">
+            ${st ? `<button data-id="${p.id}" class="view-product-history-btn" type="button">ประวัติ</button>` : ''}
+            <button data-id="${p.id}" class="edit-product-btn" type="button">แก้ไข</button>
+          </span>
+        </div>
+        <div id="product-history-row-${p.id}" style="display:none; margin-top:6px;"></div>
+      </div>`;
+  }).join('') : '<p class="muted" style="margin:8px 0;">ไม่พบสินค้าตามที่ค้นหาหรือกรอง</p>';
+}
+document.getElementById('product-search').addEventListener('input', e => { productFilter.q = e.target.value; renderProductList(); });
+document.getElementById('product-sort').addEventListener('change', e => { productFilter.sort = e.target.value; renderProductList(); });
+document.getElementById('product-group-chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; productFilter.g = b.dataset.g; renderProductList(); });
+document.getElementById('product-status-chips').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; productFilter.s = b.dataset.s; renderProductList(); });
+document.getElementById('product-list').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || !b.dataset.id) return;
+  if (b.classList.contains('edit-product-btn')) { const product = allProducts.find(p => p.id === b.dataset.id); if (product) startEditProduct(product); }
+  else if (b.classList.contains('view-product-history-btn')) toggleProductHistory(b.dataset.id);
+});
+document.getElementById('delete-product-btn').addEventListener('click', async () => {
+  const id = editingProductId; if (!id) return;
+  const btn = document.getElementById('delete-product-btn'); btn.disabled = true;
+  const { count } = await sbClient.from('expense_items').select('id', { count: 'exact', head: true }).eq('product_id', id);
+  btn.disabled = false;
+  const msg = count > 0
+    ? `สินค้านี้มีรายการรายจ่ายที่ผูกไว้แล้ว ${count} รายการ การลบจะทำให้รายการเหล่านั้น "ไม่ผูกกับสินค้าใด" อีก (ไม่ได้ลบรายการรายจ่าย) ถ้าแค่ไม่ใช้แล้ว ให้เอาติ๊ก "ยังใช้อยู่" ออกแทน ต้องการลบจริงหรือไม่?`
+    : 'ลบสินค้านี้ถาวร? การลบไม่สามารถย้อนกลับได้';
+  if (!confirm(msg)) return;
+  await sbClient.from('products').delete().eq('id', id);
+  resetProductForm();
+  document.getElementById('product-form').style.display = 'none';
+  loadProducts();
+});
 
 function median(values) {
   const sorted = [...values].sort((a, b) => a - b);
@@ -3214,11 +3319,11 @@ async function toggleProductHistory(productId) {
     row.style.display = 'none';
     return;
   }
-  row.style.display = 'table-row';
-  const cell = row.querySelector('td');
+  row.style.display = 'block';
+  const cell = row;
   cell.innerHTML = '<span class="muted">กำลังโหลด...</span>';
 
-  const product = productsList.find(p => p.id === productId);
+  const product = allProducts.find(p => p.id === productId);
   const { data, error } = await sbClient.from('expense_items')
     .select('id, quantity, unit_price, usage_qty, expenses!inner(expense_date, vendor)')
     .eq('product_id', productId);
@@ -3297,6 +3402,7 @@ document.getElementById('save-product-btn').addEventListener('click', async () =
     conversion_qty: conversion,
     recipe_name: document.getElementById('product-recipe-name').value.trim() || null,
     per_cup: Number(document.getElementById('product-per-cup').value) > 0 ? Number(document.getElementById('product-per-cup').value) : null,
+    active: document.getElementById('product-active').checked,
     note: document.getElementById('product-note').value || null,
   };
   const wasEditing = !!editingProductId;
