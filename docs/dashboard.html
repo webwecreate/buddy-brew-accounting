@@ -242,6 +242,32 @@
   .fld em { font-style: normal; color: var(--text-muted); white-space: nowrap; font-size: 12px; }
   .bs-now { font-size: 13px; color: var(--text-secondary); margin: 8px 0 12px; }
   .infobtn { background: none; border: 0; padding: 0 2px; color: var(--series-1); font-size: 12.5px; }
+  .buy-ctl { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+  .buy-ctl input { flex: 1 1 200px; min-width: 0; padding: 8px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-1); font-size: 15px; font-family: inherit; }
+  .buy-ctl .seg { flex-wrap: wrap; }
+  .buy-head, .buy-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) 96px 64px 18px; gap: 10px; align-items: center; }
+  .buy-head { padding: 2px 12px 4px; font-size: 12px; color: var(--text-muted); }
+  .buy-head .r, .buy-row .r { text-align: right; }
+  .buy-list { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; margin-bottom: 12px; }
+  .buy-row { width: 100%; border: 0; border-bottom: 1px solid var(--border); background: none; padding: 10px 12px; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+  .buy-row:hover { background: var(--surface-2); }
+  .buy-row > .ti { font-size: 19px; color: var(--text-secondary); }
+  .buy-row.off { color: var(--text-muted); }
+  .buy-n { display: flex; flex-direction: column; min-width: 0; }
+  .buy-n small, .buy-row .r small { font-size: 12px; color: var(--text-muted); }
+  .buy-tag { font-size: 11.5px; padding: 0 7px; border-radius: 999px; white-space: nowrap; }
+  .buy-tag.up { background: var(--warn-bg); color: var(--warn-ink); }
+  .buy-tag.down { background: color-mix(in srgb, var(--good) 14%, var(--surface-1)); color: var(--good); }
+  .buy-det { padding: 12px 16px 16px; background: var(--surface-0); border-bottom: 1px solid var(--border); }
+  .buy-k { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .buy-k div { background: var(--surface-1); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; font-size: 12px; color: var(--text-secondary); }
+  .buy-k b { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+  .buy-h { font-size: 14.5px; margin: 12px 0 4px; } .buy-h small { font-weight: 400; color: var(--text-muted); font-size: 12px; }
+  .buy-out { border-radius: 10px; padding: 10px 12px; background: var(--surface-1); font-size: 14px; }
+  .buy-out.good { background: color-mix(in srgb, var(--good) 12%, var(--surface-1)); } .buy-out.good > b { color: var(--good); }
+  .buy-out.bad { background: color-mix(in srgb, var(--critical) 10%, var(--surface-1)); } .buy-out.bad > b { color: var(--critical); }
+  .buy-out .lines div { font-size: 13.5px; padding: 4px 0; }
+  @media (max-width: 520px) { .buy-head, .buy-row { grid-template-columns: 20px minmax(0, 1fr) 84px 18px; } .buy-head > :nth-child(4), .buy-row > :nth-child(4) { display: none; } .buy-k { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -346,7 +372,7 @@ async function fetchAll(table, select = '*') {
 
 async function loadData() {
   if (MOCK_URL) D.__mock = await (await fetch(MOCK_URL, { cache: 'no-store' })).json();
-  const [daily, hourly, menuSales, optionSales, fixedItems, settings, closures, expenseItems, categories, menuCosts, expenses, assets, liabilities, accounts, targets, balances, ownerEntries, liabPayments, promos, invCounts, beanPeriods, beanMap, matchaPeriods] = await Promise.all([
+  const [daily, hourly, menuSales, optionSales, fixedItems, settings, closures, expenseItems, categories, menuCosts, expenses, assets, liabilities, accounts, targets, balances, ownerEntries, liabPayments, promos, invCounts, beanPeriods, beanMap, matchaPeriods, products] = await Promise.all([
     fetchAll('v_sales_daily', '*'),
     fetchAll('v_sales_hourly', '*'),
     fetchAll('v_menu_sales', '*'),
@@ -354,10 +380,10 @@ async function loadData() {
     fetchAll('fixed_cost_items', '*'),
     fetchAll('plan_settings', '*').catch(() => []),   // optional: dashboard still works without the plan
     fetchAll('shop_closures', '*'),
-    fetchAll('expense_items', 'expense_id,line_total,category_id'),
+    fetchAll('expense_items', 'id,expense_id,line_total,category_id,product_id,quantity,usage_qty'),
     fetchAll('expense_categories', 'id,key,label_th,group_key,sort_order'),
     fetchAll('menu_costs', '*'),
-    fetchAll('expenses', 'id,expense_no,expense_date,accrual_month,amount,payment_account_id'),
+    fetchAll('expenses', 'id,expense_no,expense_date,accrual_month,amount,payment_account_id,vendor'),
     fetchAll('assets', 'id,name,category,purchase_price,purchase_date,in_service_date,useful_life_months,status,disposed_date,payment_account_id'),
     fetchAll('liabilities', 'id,creditor_type,creditor_name,original_amount,paid_amount,status'),
     fetchAll('payment_accounts', 'id,key,label_th,sort_order,active'),
@@ -370,8 +396,10 @@ async function loadData() {
     fetchAll('bean_usage_periods', '*').catch(() => []),
     fetchAll('bean_pos_option_map', '*').catch(() => []),
     fetchAll('matcha_usage_periods', '*').catch(() => []),
+    fetchAll('products', 'id,name,category_id,purchase_unit_label,usage_unit_label,conversion_qty,recipe_name,per_cup,active').catch(() => []),
   ]);
-  Object.assign(D, { daily, hourly, menuSales, optionSales, fixedItems, settings, closures, expenseItems, categories, menuCosts, expenses, assets, liabilities, accounts, targets, balances, ownerEntries, liabPayments, promos, invCounts, beanPeriods, beanMap, matchaPeriods });
+  Object.assign(D, { daily, hourly, menuSales, optionSales, fixedItems, settings, closures, expenseItems, categories, menuCosts, expenses, assets, liabilities, accounts, targets, balances, ownerEntries, liabPayments, promos, invCounts, beanPeriods, beanMap, matchaPeriods, products });
+  D.prodById = Object.fromEntries(D.products.map(p => [p.id, p])); D.buyCache = null;
   attachBeans();
   D.shopAcct = new Set(D.accounts.filter(a => a.key !== 'owner_advance').map(a => a.id));   // money that belongs to the shop
   D.closureMap = Object.fromEntries(D.closures.map(c => [c.closed_date, c.reason || 'หยุดพิเศษ']));
@@ -658,7 +686,7 @@ const CHC = { walk: '--series-2', grab: '--series-3', gov: '--series-1', lm: '--
 function legend(items) { return `<div class="legend">${items.map(([c, t, sq, html]) => `<span class="${sq ? 'sq' : ''}" style="--c:${c}">${html ? t : esc(t)}</span>`).join('')}</div>`; }
 
 const TABS = {
-  mgmt: [['overview', 'ภาพรวม'], ['sales', 'ยอดขาย'], ['menu', 'เมนู'], ['waste', 'ของเสีย'], ['sim', 'คืนทุน']],
+  mgmt: [['overview', 'ภาพรวม'], ['sales', 'ยอดขาย'], ['menu', 'เมนู'], ['waste', 'ของเสีย'], ['buy', 'ของที่ซื้อ'], ['sim', 'คืนทุน']],
   fin: [['pnl', 'กำไรขาดทุน'], ['balance', 'งบดุล'], ['cash', 'กระแสเงินสด'], ['assets', 'ทรัพย์สิน']],
 };
 const KIND = {
@@ -729,8 +757,8 @@ function render() {
   const fresh = [`ยอดขายถึง ${thDate(D.lastSale)}`, `รายจ่ายบันทึกถึง ${thDate(D.lastExpense)}`];
   $('#fresh').innerHTML = `${fresh.join(' · ')} <button type="button" class="infobtn" id="kind-btn" aria-expanded="false">${ti('info-circle')} ${g === 'fin' ? 'บัญชีการเงิน' : 'บัญชีบริหาร'}คืออะไร</button>`;
   const v = $('#view'); v.className = '';
-  ({ overview: renderOverview, sales: renderSales, menu: renderMenu, waste: renderWaste, sim: renderSim, pnl: renderPnl, balance: renderBalance, cash: renderCash, assets: renderAssets })[state.tab](v);
-  compose[state.tab](v);
+  ({ overview: renderOverview, sales: renderSales, menu: renderMenu, waste: renderWaste, buy: renderBuy, sim: renderSim, pnl: renderPnl, balance: renderBalance, cash: renderCash, assets: renderAssets })[state.tab](v);
+  if (compose[state.tab]) compose[state.tab](v);
   $('#kind-btn').addEventListener('click', e => { const k = v.querySelector('p.kind'); if (k) k.remove(); else v.insertAdjacentHTML('afterbegin', `<p class="kind">${KIND[g]} · นำเข้ายอดขายจาก POS/Grab ตอนปิดเดือน</p>`); e.currentTarget.setAttribute('aria-expanded', String(!k)); });
   initSort(v);
   lastView = state.tab;
@@ -1674,6 +1702,109 @@ function renderDepSchedule(selMonth) {
 }
 
 // ---------- layout v2: status line -> icon tiles -> collapsible sections (every tab) ----------
+// ---------- ของที่ซื้อ: price per usage unit of everything bought, and a "new pack vs current" check ----------
+// Usage units in a line = expense_items.usage_qty, else quantity x products.conversion_qty (same rule as the back office).
+const BUY_GROUPS = [['all', 'ทั้งหมด'], ['pack', 'บรรจุภัณฑ์'], ['raw', 'วัตถุดิบ'], ['bean', 'เมล็ดกาแฟ'], ['matcha', 'มัทฉะ']];
+const BUY_ICON = { pack: 'package', raw: 'basket', bean: 'coffee', matcha: 'leaf', other: 'dots' };
+const BUY_UP = 0.10;   // latest purchase this much above (or below) the average gets a tag; above also goes in the status line
+state.buy = { q: '', g: 'all', open: null, calc: {} };
+function buyGroup(p) {
+  const r = p.recipe_name || '', c = D.catById[p.category_id]?.key;
+  return r.startsWith('เมล็ดกาแฟ') ? 'bean' : r.startsWith('มัทฉะ') ? 'matcha' : c === 'packaging' ? 'pack' : c === 'raw_materials' ? 'raw' : 'other';
+}
+const fmtU = v => v == null ? '–' : (v >= 1 ? nf2.format(v) : new Intl.NumberFormat('th-TH', { minimumFractionDigits: v >= 0.1 ? 3 : 4, maximumFractionDigits: v >= 0.1 ? 3 : 4 }).format(v));
+const fmtQ = v => new Intl.NumberFormat('th-TH', { maximumFractionDigits: 2 }).format(v);
+function buyData() {
+  if (D.buyCache) return D.buyCache;
+  const expById = Object.fromEntries(D.expenses.map(e => [e.id, e]));
+  const lines = {};
+  for (const it of D.expenseItems) {
+    if (!it.product_id) continue;
+    const p = D.prodById[it.product_id], e = expById[it.expense_id]; if (!p || !e) continue;
+    const units = num(it.usage_qty) > 0 ? num(it.usage_qty) : num(it.quantity) * num(p.conversion_qty);
+    if (!(units > 0)) continue;
+    (lines[p.id] = lines[p.id] || []).push({ date: e.expense_date, vendor: e.vendor, no: e.expense_no, total: num(it.line_total), units, per: num(it.line_total) / units });
+  }
+  const last = D.lastExpense || D.lastSale || '';
+  const since = last ? new Date(dn(last) * 864e5 - 182 * 864e5).toISOString().slice(0, 10) : '';
+  const list = Object.entries(lines).map(([id, ls]) => {
+    const p = D.prodById[id];
+    ls.sort((a, b) => b.date.localeCompare(a.date) || b.no - a.no);
+    const L = ls[0], units = ls.reduce((t, x) => t + x.units, 0), spent = ls.reduce((t, x) => t + x.total, 0), avg = spent / units;
+    const recent = ls.filter(x => x.date >= since), first = ls[ls.length - 1].date;
+    const months = Math.max(1, Math.min(6, (dn(last) - dn(first < since ? since : first)) / 30.4));
+    const perMonth = recent.length ? recent.reduce((t, x) => t + x.units, 0) / months : null;
+    return { p, g: buyGroup(p), ls, L, avg, perMonth, spend6: recent.reduce((t, x) => t + x.total, 0), up: (L.per - avg) / avg };
+  });
+  list.sort((a, b) => (b.p.active !== false) - (a.p.active !== false) || b.spend6 - a.spend6 || a.p.name.localeCompare(b.p.name, 'th'));
+  return (D.buyCache = list);
+}
+function renderBuy(v) {
+  const all = buyData();
+  if (!all.length) { v.innerHTML = '<div class="card"><p class="sub">ยังไม่มีบิลที่ผูกกับสินค้า ผูกได้ที่หน้าหลังบ้าน แท็บสินค้า</p></div>'; return; }
+  const up = all.filter(x => x.p.active !== false && x.ls.length > 1 && x.up >= BUY_UP);
+  const st = up.length
+    ? statusEl('a', `ซื้อครั้งล่าสุดแพงกว่าราคาเฉลี่ย ${up.length} รายการ: ${up.slice(0, 3).map(x => `${esc(x.p.name)} (+${pct(x.up)})`).join(', ')}${up.length > 3 ? ' …' : ''}`)
+    : statusEl('g', 'ราคาซื้อครั้งล่าสุดไม่แพงกว่าราคาเฉลี่ยของเดิม');
+  const S = state.buy;
+  const ctl = el(`<div class="buy-ctl"><input type="search" class="buy-q" placeholder="ค้นหา เช่น หลอด นม แก้ว" value="${esc(S.q)}" aria-label="ค้นหาสินค้า"><div class="seg buy-g">${BUY_GROUPS.map(([k, t]) => `<button type="button" data-g="${k}" class="${S.g === k ? 'on' : ''}">${t}</button>`).join('')}</div></div>`);
+  const head = el(`<div class="buy-head"><span></span><span>ของ</span><span class="r">ต่อหน่วย (ล่าสุด)</span><span class="r">ต่อแก้ว</span><span></span></div>`);
+  const box = el('<div class="buy-list"></div>');
+  const draw = () => {
+    const q = S.q.trim().toLowerCase();
+    const rows = all.filter(x => (S.g === 'all' || x.g === S.g) && (!q || (x.p.name + ' ' + (x.p.recipe_name || '')).toLowerCase().includes(q)));
+    if (q) rows.sort((a, b) => b.p.name.toLowerCase().includes(q) - a.p.name.toLowerCase().includes(q));   // name matches before recipe-name matches
+    box.innerHTML = rows.length ? '' : '<p class="sub" style="padding:12px">ไม่พบสินค้า</p>';
+    rows.forEach(x => {
+      const p = x.p, u = esc(p.usage_unit_label), L = x.L;
+      const tag = x.ls.length > 1 && Math.abs(x.up) >= BUY_UP ? `<span class="buy-tag ${x.up > 0 ? 'up' : 'down'}">${x.up > 0 ? '+' : '−'}${pct(Math.abs(x.up))}</span>` : '';
+      const row = el(`<button type="button" class="buy-row ${p.active === false ? 'off' : ''}" aria-expanded="${S.open === p.id}">${ti(BUY_ICON[x.g])}<span class="buy-n"><span>${esc(p.name)} ${tag}${p.active === false ? ' <small>เลิกใช้</small>' : ''}</span><small>ล่าสุด ${thDate(L.date)} · ${fmtQ(L.units)} ${u} ${baht(L.total)} ฿</small></span><span class="r num">${fmtU(L.per)} ฿<small>/${u}</small></span><span class="r num">${p.per_cup ? fmtU(L.per * num(p.per_cup)) + ' ฿' : '–'}</span>${ti(S.open === p.id ? 'chevron-up' : 'chevron-down')}</button>`);
+      row.addEventListener('click', () => { S.open = S.open === p.id ? null : p.id; draw(); });
+      box.appendChild(row);
+      if (S.open === p.id) box.appendChild(buyDetail(x));
+    });
+  };
+  ctl.querySelector('.buy-q').addEventListener('input', e => { S.q = e.target.value; draw(); });
+  ctl.querySelectorAll('.buy-g button').forEach(b => b.addEventListener('click', () => { S.g = b.dataset.g; ctl.querySelectorAll('.buy-g button').forEach(x => x.classList.toggle('on', x === b)); draw(); }));
+  draw();
+  const note = el(`<details class="info"><summary>${ti('info-circle')} คำอธิบาย</summary><p class="sub">ราคาต่อหน่วย = ยอดจ่ายของบรรทัดในบิล ÷ จำนวนหน่วยใช้ที่ได้ (กรัม/ชิ้น) · ข้อมูลมาจากหน้าหลังบ้าน: แท็บสินค้า (หน่วยซื้อ หน่วยใช้ ค่าแปลง ใช้ต่อแก้ว) และช่อง "ได้ทั้งหมด" ของแต่ละบรรทัดในบิล · ใช้ต่อเดือน = ปริมาณที่ซื้อเฉลี่ย 6 เดือนล่าสุด (ประมาณ) · "ต่อแก้ว" แสดงเฉพาะของที่ใช้ทุกแก้ว เช่น แก้ว ฝา หลอด · บิลที่ยังไม่ผูกกับสินค้าจะไม่อยู่ในหน้านี้</p></details>`);
+  v.replaceChildren(st, ctl, head, box, note);
+}
+function buyDetail(x) {
+  const p = x.p, u = esc(p.usage_unit_label), S = state.buy, cur = x.L.per;
+  const c = S.calc[p.id] || (S.calc[p.id] = { price: '', qty: '' });
+  const d = el(`<div class="buy-det">
+    <div class="buy-k">
+      <div><span>ราคาเฉลี่ยทุกบิล</span><b class="num">${fmtU(x.avg)} ฿/${u}</b></div>
+      <div><span>ใช้ต่อเดือน (จากที่ซื้อ)</span><b class="num">${x.perMonth ? '≈ ' + fmtQ(Math.round(x.perMonth)) + ' ' + u : '–'}</b></div>
+      <div><span>จ่ายต่อเดือน</span><b class="num">${x.perMonth ? '≈ ' + baht(x.perMonth * cur) + ' ฿' : '–'}</b></div>
+    </div>
+    <h3 class="buy-h">เทียบของใหม่ <small>กับราคาซื้อครั้งล่าสุด ${fmtU(cur)} ฿/${u}</small></h3>
+    <div class="flds"><label class="fld">ราคา<span class="in"><input type="number" inputmode="decimal" min="0" step="any" class="bc-p" value="${c.price}"><em>บาท</em></span></label>
+      <label class="fld">ได้ทั้งหมด<span class="in"><input type="number" inputmode="decimal" min="0" step="any" class="bc-q" value="${c.qty}" placeholder="${fmtQ(x.L.units)}"><em>${u}</em></span></label></div>
+    <div class="buy-out"></div>
+    <h3 class="buy-h">ประวัติการซื้อ <small>${x.ls.length} ครั้ง${p.recipe_name ? ' · ใช้ในสูตรเป็น ' + esc(p.recipe_name) : ''}</small></h3>
+    <div class="lines num">${x.ls.slice(0, 5).map(l => `<div><span>${thDate(l.date)}${l.vendor ? ' · ' + esc(l.vendor.trim()) : ''}</span><span>${fmtQ(l.units)} ${u} ${baht(l.total)} ฿ (${fmtU(l.per)})</span></div>`).join('')}</div>
+  </div>`);
+  const out = d.querySelector('.buy-out');
+  const calc = () => {
+    const P = parseFloat(c.price), Q = parseFloat(c.qty);
+    if (!(P > 0) || !(Q > 0)) { out.className = 'buy-out'; out.innerHTML = `<span class="sub">ใส่ราคาและจำนวนที่ได้ของแพ็คใหม่ แล้วระบบบอกว่าคุ้มกว่าเดิมไหม</span>`; return; }
+    const n = P / Q, diff = (n - cur) / cur, cheap = n <= cur, mo = x.perMonth ? (n - cur) * x.perMonth : null;
+    out.className = 'buy-out ' + (cheap ? 'good' : 'bad');
+    out.innerHTML = `<b>${Math.abs(diff) < 0.005 ? 'ราคาเท่าเดิม' : (cheap ? 'ถูกกว่าเดิม ' : 'แพงกว่าเดิม ') + pct(Math.abs(diff))} · ใหม่ ${fmtU(n)} ฿/${u}</b>
+      <div class="lines">${mo != null ? `<div><span>${mo <= 0 ? 'ประหยัด' : 'จ่ายเพิ่ม'}ต่อเดือน</span><span>${baht(Math.abs(mo))} ฿ (ปีละ ${baht(Math.abs(mo) * 12)} ฿)</span></div>` : ''}
+      <div><span>ถ้าได้ ${fmtQ(Q)} ${u} ราคาต้องไม่เกิน</span><span>${nf2.format(cur * Q)} ฿ ถึงจะคุ้มกว่าเดิม</span></div>
+      ${p.per_cup ? `<div><span>ต่อแก้ว</span><span>${fmtU(n * num(p.per_cup))} ฿ (เดิม ${fmtU(cur * num(p.per_cup))})</span></div>` : ''}
+      ${x.perMonth ? `<div><span>ซื้อจำนวนนี้ใช้ได้</span><span>≈ ${nf1.format(Q / x.perMonth)} เดือน</span></div>` : ''}</div>`;
+  };
+  d.querySelector('.bc-p').addEventListener('input', e => { c.price = e.target.value; calc(); });
+  d.querySelector('.bc-q').addEventListener('input', e => { c.qty = e.target.value; calc(); });
+  d.addEventListener('click', e => e.stopPropagation());
+  calc();
+  return d;
+}
+
 // The page renderers above still build every table and chart; compose[tab] only rearranges that DOM.
 state.open = {};
 try { state.open = JSON.parse(localStorage.getItem('bb-dash-open') || '{}') || {}; } catch (_) {}
@@ -1899,7 +2030,7 @@ const compose = {
     fixed.querySelector('h2').after(fixedTilesEl());
     layout(v, [statusEl(...st), tilesEl([
       { icon: 'cash', label: 'รายได้', value: money(p.revenue), sub: changeText(revCh, F.partial ? 'ต่อวันเปิด' : 'จากเดือนก่อน'), c: revCh == null ? 'n' : revCh >= 0 ? 'g' : 'r', rows: [['หน้าร้าน', money(p.s.walk)], [CH.gov, money(p.s.gov)], [CH.grab + ' (ราคาในแอป)', money(p.s.grabApp)], [CH.lm, p.s.lmApp ? money(p.s.lmApp) : '–']], go: 'table' },
-      { icon: 'package', label: 'ต้นทุนขาย', value: money(cos(p)), sub: p.revenue ? pct(cos(p) / p.revenue) + ' ของรายได้' : '', rows: [['บิลต้นทุนแปรผัน', money(p.variable)], ['ค่าธรรมเนียม ' + CH.grab, money(p.grabFee)], ['กำไรขั้นต้น', money(p.gross)]], go: 'table' },
+      { icon: 'package', label: 'ต้นทุนขาย', value: money(cos(p)), sub: p.revenue ? pct(cos(p) / p.revenue) + ' ของรายได้' : '', rows: [['บิลต้นทุนแปรผัน', money(p.variable)], ['ค่าธรรมเนียม ' + CH.grab, money(p.grabFee)], ['กำไรขั้นต้น', money(p.gross)]], act: goTab('buy'), goText: 'ดูราคาต่อหน่วยของที่ซื้อ' },
       { icon: 'receipt', label: 'ค่าใช้จ่าย + ค่าเสื่อม', value: money(exp(p)), sub: lag ? 'บิลยังไม่ครบเดือน' : changeText(change(exp(p), exp(q)), 'จากเดือนก่อน'), c: lag ? 'a' : exp(p) <= exp(q) ? 'g' : 'a', rows: [['ค่าใช้จ่ายตามบิล', money(p.opex)], ['ค่าเสื่อม', money(p.dep)], ...catRows], go: 'fixed', goText: 'ดูต้นทุนคงที่' },
       { icon: 'coin', label: 'กำไรสุทธิ', value: signed(p.net), neg: p.net < 0, sub: `เดือนก่อน ${signed(q.net)}`, dot: p.net < 0 ? 'r' : null, rows: [['กำไรขั้นต้น', money(p.gross)], ['ค่าใช้จ่าย + ค่าเสื่อม', '−' + money(exp(p))]], go: 'net', goText: 'ดูกราฟรายเดือน' },
     ]),

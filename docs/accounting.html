@@ -428,6 +428,10 @@ input[type="file"] { scroll-margin-top: 90px; }
           <div class="field"><label>หน่วยที่ใช้งาน</label><input id="product-usage-unit" type="text" placeholder="เช่น ขวด, กรัม, มล."></div>
         </div>
         <div class="field"><label>อัตราแปลง (1 หน่วยซื้อ = กี่หน่วยใช้งาน)</label><input id="product-conversion" type="number" min="0.0001" step="any" value="1"></div>
+        <div class="row">
+          <div class="field"><label>ชื่อในสูตร (ถ้ามี)</label><input id="product-recipe-name" type="text" placeholder="เช่น นมสด, แก้ว/ฝา/หลอด"></div>
+          <div class="field"><label>ใช้ต่อแก้ว (ถ้าใช้ทุกแก้ว)</label><input id="product-per-cup" type="number" min="0" step="any" placeholder="เช่น 1 สำหรับหลอด"></div>
+        </div>
         <div class="field"><label>โน้ต (ถ้ามี)</label><textarea id="product-note" rows="2"></textarea></div>
         <div class="row">
           <button id="save-product-btn" class="primary" style="flex:1;">บันทึก</button>
@@ -502,6 +506,20 @@ function money(n) { return (Math.round((n + Number.EPSILON) * 100) / 100).toLoca
 // per-usage-unit prices (e.g. บาท/กรัม) can be tiny fractions of a baht — money()'s 2-decimal
 // rounding shows these as "0.00", so this keeps up to 4 decimal places instead
 function moneyPerUnit(n) { return n.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 4 }) + ' บาท'; }
+
+// Usage units in one purchase line (grams, pieces ...): the line's own usage_qty when set,
+// else quantity × the product's conversion. The same product is keyed differently on different
+// bills (1 pack of 50 cups, or 1,000 cups), so unit_price ÷ conversion alone can be wrong.
+function lineUsageQty(r, product) {
+  const own = Number(r.usage_qty);
+  if (own > 0) return own;
+  return product ? Number(r.quantity) * Number(product.conversion_qty) : null;
+}
+function linePerUsage(r, product) {
+  const units = lineUsageQty(r, product);
+  return units > 0 ? Number(r.quantity) * Number(r.unit_price) / units : null;
+}
+function fmtQty(n) { return Number(n).toLocaleString('th-TH', { maximumFractionDigits: 2 }); }
 function todayStr() { return new Date().toISOString().slice(0, 10); }
 function thisMonthStr() { return new Date().toISOString().slice(0, 7); }
 
@@ -611,16 +629,25 @@ function renderItemsTable() {
       <td><select data-idx="${idx}" data-field="category_id">${categoryOptionsHtml(it.category_id)}</select></td>
       <td><button data-idx="${idx}" class="remove-item-btn" type="button">✕</button></td>
     </tr>
+    <tr class="item-row item-usage-row" data-idx="${idx}" style="display:none;">
+      <td colspan="5" style="padding-top:0;">
+        <span class="muted" style="font-size:12px;">ได้ทั้งหมด</span>
+        <input data-idx="${idx}" data-field="usage_qty" type="number" min="0" step="any" value="${it.usage_qty || ''}" style="width:90px;">
+        <span class="muted item-usage-hint" style="font-size:12px;"></span>
+      </td>
+    </tr>
   `).join('');
 
   tbody.querySelectorAll('input, select').forEach(el => {
     el.addEventListener('input', () => {
       const idx = Number(el.dataset.idx);
       const field = el.dataset.field;
-      expenseItems[idx][field] = (field === 'quantity' || field === 'unit_price') ? Number(el.value) : el.value;
+      expenseItems[idx][field] = (field === 'quantity' || field === 'unit_price' || field === 'usage_qty') ? Number(el.value) : el.value;
       updateItemsTotal();
+      updateUsageRow(idx);
     });
   });
+  expenseItems.forEach((_, idx) => updateUsageRow(idx));
   tbody.querySelectorAll('.remove-item-btn').forEach(btn => {
     btn.addEventListener('click', () => {
       expenseItems.splice(Number(btn.dataset.idx), 1);
@@ -630,6 +657,25 @@ function renderItemsTable() {
     });
   });
   updateItemsTotal();
+}
+
+// When the typed name is a known product, ask how many usage units (grams, pieces) the line
+// really holds. Blank = quantity × the product's conversion; fill it in when the pack size differs.
+function updateUsageRow(idx) {
+  const row = document.querySelector(`.item-usage-row[data-idx="${idx}"]`);
+  if (!row) return;
+  const it = expenseItems[idx];
+  const product = productsList.find(p => p.name.trim() === (it.item_name || '').trim());
+  row.style.display = product ? '' : 'none';
+  if (!product) return;
+  const input = row.querySelector('input');
+  const def = (Number(it.quantity) || 0) * Number(product.conversion_qty);
+  input.placeholder = fmtQty(def);
+  const units = Number(it.usage_qty) > 0 ? Number(it.usage_qty) : def;
+  const line = (Number(it.quantity) || 0) * (Number(it.unit_price) || 0);
+  const per = units > 0 && line > 0 ? ` ≈ ${moneyPerUnit(line / units)}/${product.usage_unit_label}` : '';
+  row.querySelector('.item-usage-hint').textContent =
+    `${product.usage_unit_label} (เว้นว่าง = ${fmtQty(it.quantity || 0)} × ${fmtQty(product.conversion_qty)}; แก้ถ้าแพ็คไม่เท่าเดิม)${per}`;
 }
 
 function round2(n) { return Math.round(n * 100) / 100; }
@@ -1017,6 +1063,7 @@ document.getElementById('save-expense-btn').addEventListener('click', async () =
           unit_price: effectiveUnitPrices[idx],
           sort_order: idx,
           product_id: matchedProduct ? matchedProduct.id : null,
+          usage_qty: matchedProduct && Number(it.usage_qty) > 0 ? Number(it.usage_qty) : null,
         };
       })
     );
@@ -2584,7 +2631,7 @@ async function loadExpenseList() {
       rows = [];
     } else {
       let query = sbClient.from('expense_items')
-        .select('id, item_name, product_id, quantity, unit_price, category_id, expense_id, expenses!inner(expense_no, expense_date, vendor, store_name, payment_account_id, receipt_photo_path, note, created_at)')
+        .select('id, item_name, product_id, quantity, unit_price, usage_qty, category_id, expense_id, expenses!inner(expense_no, expense_date, vendor, store_name, payment_account_id, receipt_photo_path, note, created_at)')
         .in('expense_id', ids)
         .order('expense_date', { foreignTable: 'expenses', ascending: false })
         .limit(2000);
@@ -2622,7 +2669,7 @@ async function loadExpenseList() {
       rows = [];
     } else {
       let itemQuery = sbClient.from('expense_items')
-        .select('id, item_name, product_id, quantity, unit_price, category_id, expense_id')
+        .select('id, item_name, product_id, quantity, unit_price, usage_qty, category_id, expense_id')
         .in('expense_id', expenseIds);
       if (categoryId) itemQuery = itemQuery.eq('category_id', categoryId);
       const { data: items, error: itemErr } = await itemQuery;
@@ -2636,7 +2683,7 @@ async function loadExpenseList() {
     }
   } else {
     let query = sbClient.from('expense_items')
-      .select('id, item_name, product_id, quantity, unit_price, category_id, expense_id, expenses!inner(expense_no, expense_date, vendor, store_name, payment_account_id, receipt_photo_path, note, created_at)')
+      .select('id, item_name, product_id, quantity, unit_price, usage_qty, category_id, expense_id, expenses!inner(expense_no, expense_date, vendor, store_name, payment_account_id, receipt_photo_path, note, created_at)')
       .order('expense_date', { foreignTable: 'expenses', ascending: false });
     if (from) query = query.gte('expenses.expense_date', from);
     if (to) query = query.lte('expenses.expense_date', to);
@@ -2729,7 +2776,7 @@ async function loadExpenseList() {
             <span class="cat-badge">${cat ? cat.label_th : '—'}</span>
           </div>
           <div class="sub-line">
-            <span>${r.quantity} × ${money(r.unit_price)} = ${money(lineTotal)}</span>
+            <span>${r.quantity} × ${money(r.unit_price)} = ${money(lineTotal)}${product && linePerUsage(r, product) != null ? `<br><span class="muted">ได้ ${fmtQty(lineUsageQty(r, product))} ${product.usage_unit_label} ≈ ${moneyPerUnit(linePerUsage(r, product))}/${product.usage_unit_label}</span>` : ''}</span>
             <span style="display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px;">
               ${photoBtn}
               <button data-id="${r.id}" class="edit-panel-btn" type="button" style="padding:2px 10px; font-size:12px;">แก้ไข</button>
@@ -2789,6 +2836,13 @@ async function loadExpenseList() {
 
             <div style="font-weight:500; font-size:13px; margin:14px 0 6px; padding-top:10px; border-top:0.5px solid var(--border);">การผูกกับสินค้า</div>
             <select class="relink-product-select" data-id="${r.id}" style="font-size:13px;">${productOptions}</select>
+            ${product ? `
+            <div class="row" style="margin-top:6px; align-items:flex-end;">
+              <div class="field" style="margin:0;"><label>ได้ทั้งหมด (${product.usage_unit_label})</label>
+                <input type="number" class="edit-usage-qty" data-id="${r.id}" min="0" step="any" value="${r.usage_qty || ''}" placeholder="${fmtQty(Number(r.quantity) * Number(product.conversion_qty))}"></div>
+              <button data-id="${r.id}" class="save-usage-btn" type="button" style="flex:0 0 auto; font-size:12px; padding:4px 12px;">บันทึก</button>
+            </div>
+            <span class="muted" style="font-size:11px;">เว้นว่าง = ${fmtQty(r.quantity)} × ${fmtQty(product.conversion_qty)} ${product.usage_unit_label} ตามหน่วยซื้อของสินค้า · ใส่เองเมื่อแพ็คในบิลนี้ไม่เท่าเดิม</span>` : ''}
 
             <div style="font-weight:500; font-size:13px; margin:14px 0 2px; padding-top:10px; border-top:0.5px solid var(--border);">รูปสลิป/เอกสาร</div>
             <p class="muted" style="margin:0 0 6px;">ใช้ร่วมกับทุกรายการในใบเสร็จนี้</p>
@@ -2874,6 +2928,17 @@ async function loadExpenseList() {
     sel.addEventListener('change', async () => {
       sel.disabled = true;
       await sbClient.from('expense_items').update({ product_id: sel.value || null }).eq('id', sel.dataset.id);
+      loadExpenseList();
+    });
+  });
+
+  container.querySelectorAll('.save-usage-btn').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const input = container.querySelector(`.edit-usage-qty[data-id="${btn.dataset.id}"]`);
+      const v = Number(input.value);
+      btn.disabled = true;
+      const { error } = await sbClient.from('expense_items').update({ usage_qty: v > 0 ? v : null }).eq('id', btn.dataset.id);
+      if (error) { btn.disabled = false; alert('บันทึกไม่สำเร็จ: ' + error.message); return; }
       loadExpenseList();
     });
   });
@@ -2991,6 +3056,8 @@ function resetProductForm() {
   document.getElementById('product-purchase-unit').value = '';
   document.getElementById('product-usage-unit').value = '';
   document.getElementById('product-conversion').value = '1';
+  document.getElementById('product-recipe-name').value = '';
+  document.getElementById('product-per-cup').value = '';
   document.getElementById('product-note').value = '';
   document.getElementById('save-product-btn').textContent = 'บันทึก';
   document.getElementById('cancel-product-edit-btn').style.display = 'none';
@@ -3015,6 +3082,8 @@ function startEditProduct(product) {
   document.getElementById('product-purchase-unit').value = product.purchase_unit_label;
   document.getElementById('product-usage-unit').value = product.usage_unit_label;
   document.getElementById('product-conversion').value = product.conversion_qty;
+  document.getElementById('product-recipe-name').value = product.recipe_name || '';
+  document.getElementById('product-per-cup').value = product.per_cup || '';
   document.getElementById('product-note').value = product.note || '';
   document.getElementById('save-product-btn').textContent = 'บันทึกการแก้ไข';
   document.getElementById('cancel-product-edit-btn').style.display = 'inline-block';
@@ -3069,18 +3138,24 @@ async function loadProducts() {
   // latest linked expense_item per product, to show a real "price per usage unit" example
   const latestByProduct = {};
   if (productsList.length) {
+    // ordering by an embedded table does not order the parent rows, so pick the latest line here
     const { data: linkedItems } = await sbClient.from('expense_items')
-      .select('product_id, unit_price, expenses!inner(expense_date)')
+      .select('product_id, quantity, unit_price, usage_qty, expenses!inner(expense_date)')
       .not('product_id', 'is', null)
-      .order('expense_date', { foreignTable: 'expenses', ascending: false });
+      .range(0, 9999);
+    const byId = Object.fromEntries(productsList.map(p => [p.id, p]));
     (linkedItems || []).forEach(row => {
-      if (!(row.product_id in latestByProduct)) latestByProduct[row.product_id] = Number(row.unit_price);
+      const cur = latestByProduct[row.product_id];
+      if (!cur || row.expenses.expense_date > cur.date)
+        latestByProduct[row.product_id] = { date: row.expenses.expense_date, per: linePerUsage(row, byId[row.product_id]) };
     });
   }
 
   document.getElementById('product-list-tbody').innerHTML = productsList.map(p => {
-    const latestPrice = latestByProduct[p.id];
-    const perUsage = latestPrice != null ? moneyPerUnit(latestPrice / p.conversion_qty) + ' / ' + p.usage_unit_label : '—';
+    const latest = latestByProduct[p.id];
+    const perUsage = latest && latest.per != null
+      ? `${moneyPerUnit(latest.per)} / ${p.usage_unit_label}${p.per_cup ? `<br><span class="muted">ต่อแก้ว ${moneyPerUnit(latest.per * p.per_cup)}</span>` : ''}<br><span class="muted">${thaiDateStr(latest.date)}</span>`
+      : '—';
     return `
       <tr>
         <td>${p.name}</td>
@@ -3145,27 +3220,26 @@ async function toggleProductHistory(productId) {
 
   const product = productsList.find(p => p.id === productId);
   const { data, error } = await sbClient.from('expense_items')
-    .select('id, quantity, unit_price, expenses!inner(expense_date, vendor)')
-    .eq('product_id', productId)
-    .order('expense_date', { foreignTable: 'expenses', ascending: false });
+    .select('id, quantity, unit_price, usage_qty, expenses!inner(expense_date, vendor)')
+    .eq('product_id', productId);
 
   if (error) {
     cell.innerHTML = '<span class="banner err">โหลดประวัติไม่สำเร็จ</span>';
     return;
   }
-  const rows = data || [];
+  const rows = (data || []).sort((a, b) => b.expenses.expense_date.localeCompare(a.expenses.expense_date));
   if (rows.length === 0) {
     cell.innerHTML = '<p class="muted" style="margin:6px 0;">ยังไม่มีรายการที่ผูกกับสินค้านี้</p>';
     return;
   }
 
-  const perUsagePrices = rows.map(r => Number(r.unit_price) / product.conversion_qty);
+  const perUsagePrices = rows.map(r => linePerUsage(r, product));
   const med = median(perUsagePrices);
 
   cell.innerHTML = `
     <div class="table-scroll" style="margin:6px 0;">
       <table>
-        <thead><tr><th>วันที่</th><th>ร้านค้า</th><th>จำนวน × ราคา/หน่วยซื้อ</th><th>ราคา/หน่วยใช้งาน</th><th></th></tr></thead>
+        <thead><tr><th>วันที่</th><th>ร้านค้า</th><th>จำนวน × ราคา/หน่วยซื้อ</th><th>ได้ทั้งหมด</th><th>ราคา/หน่วยใช้งาน</th><th></th></tr></thead>
         <tbody>
           ${rows.map((r, i) => {
             const perUsage = perUsagePrices[i];
@@ -3175,6 +3249,7 @@ async function toggleProductHistory(productId) {
                 <td>${thaiDateStr(r.expenses.expense_date)}</td>
                 <td>${r.expenses.vendor || '—'}</td>
                 <td>${r.quantity} × ${money(r.unit_price)}</td>
+                <td>${fmtQty(lineUsageQty(r, product))} ${product.usage_unit_label}</td>
                 <td>${moneyPerUnit(perUsage)} / ${product.usage_unit_label}${isOutlier ? ' ⚠️' : ''}</td>
                 <td><button data-id="${r.id}" data-product-id="${productId}" class="unlink-from-history-btn" type="button" style="padding:2px 10px; font-size:12px;">ลบการผูก</button></td>
               </tr>
@@ -3220,6 +3295,8 @@ document.getElementById('save-product-btn').addEventListener('click', async () =
     purchase_unit_label: purchaseUnit,
     usage_unit_label: usageUnit,
     conversion_qty: conversion,
+    recipe_name: document.getElementById('product-recipe-name').value.trim() || null,
+    per_cup: Number(document.getElementById('product-per-cup').value) > 0 ? Number(document.getElementById('product-per-cup').value) : null,
     note: document.getElementById('product-note').value || null,
   };
   const wasEditing = !!editingProductId;
