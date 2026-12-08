@@ -324,12 +324,18 @@ function showTip(html, x, y) { tip.innerHTML = html; tip.style.display = 'block'
 function hideTip() { tip.style.display = 'none'; }
 
 // ---------- data ----------
-async function fetchAll(table, select = '*', order) {
+// Pages of 1,000 rows are only complete when the order is unique: without it the database may repeat some rows and drop others.
+const ROW_KEY = {
+  v_sales_daily: 'business_date', v_sales_hourly: 'business_date,business_hour',
+  v_menu_sales: 'business_date,channel,menu_name,temp,category', v_option_sales: 'business_date,channel,kind,name',
+  plan_settings: 'key', bean_pos_option_map: 'pos_option', monthly_targets: 'month', shop_closures: 'closed_date',
+};   // every other table: id
+async function fetchAll(table, select = '*') {
   if (D.__mock) return D.__mock[table] || [];
   const out = []; const step = 1000;
   for (let from = 0; ; from += step) {
     let q = sb.from(table).select(select).range(from, from + step - 1);
-    if (order) q = q.order(order);
+    for (const col of (ROW_KEY[table] || 'id').split(',')) q = q.order(col);
     const { data, error } = await q;
     if (error) throw new Error(`${table}: ${error.message}`);
     out.push(...data);
@@ -341,7 +347,7 @@ async function fetchAll(table, select = '*', order) {
 async function loadData() {
   if (MOCK_URL) D.__mock = await (await fetch(MOCK_URL, { cache: 'no-store' })).json();
   const [daily, hourly, menuSales, optionSales, fixedItems, settings, closures, expenseItems, categories, menuCosts, expenses, assets, liabilities, accounts, targets, balances, ownerEntries, liabPayments, promos, invCounts, beanPeriods, beanMap, matchaPeriods] = await Promise.all([
-    fetchAll('v_sales_daily', '*', 'business_date'),
+    fetchAll('v_sales_daily', '*'),
     fetchAll('v_sales_hourly', '*'),
     fetchAll('v_menu_sales', '*'),
     fetchAll('v_option_sales', '*'),
