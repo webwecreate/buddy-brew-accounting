@@ -58,6 +58,7 @@
   .hbar select { background: rgba(255,255,255,.14); color: #fff; border: 1px solid rgba(255,255,255,.35); border-radius: 10px; padding: 6px 10px; }
   .hbar select option { color: #1d1b19; }
   .hbar a, .hbar .linkbtn { color: #fff; text-decoration: none; font-size: 13px; opacity: .9; background: none; border: 0; padding: 4px; white-space: nowrap; }
+  .hbar a.back { border: 1px solid rgba(255,255,255,.55); border-radius: 10px; padding: 5px 10px; font-weight: 500; opacity: 1; }
   nav.tabs { max-width: 1240px; margin: 0 auto; padding: 0 12px; display: flex; gap: 4px; }
   nav.tabs button { background: none; border: 0; color: rgba(255,255,255,.8); padding: 8px 14px 10px; font-size: 15px; border-bottom: 3px solid transparent; }
   nav.tabs button.active { color: #fff; border-bottom-color: #fff; font-weight: 500; }
@@ -138,7 +139,9 @@
     nav.tabs button { color: var(--text-muted); border-bottom: 0; border-top: 3px solid transparent; padding: 9px 1px; font-size: 13px; flex: 1; white-space: nowrap; min-width: 0; }
     nav.tabs button.active { color: var(--brand); border-top-color: var(--brand); }
     .kpi .value { font-size: 20px; }
-    .hbar a.back { display: none; }
+    .hbar { gap: 8px; padding: 10px 12px; }
+    .logo { font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+    .hbar select { padding: 5px 6px; min-width: 0; }
   }
   /* simple bar list (beans / matcha) */
   .barrow { display: grid; grid-template-columns: minmax(90px, 38%) 1fr auto; gap: 8px; align-items: center; padding: 5px 0; font-size: 13.5px; }
