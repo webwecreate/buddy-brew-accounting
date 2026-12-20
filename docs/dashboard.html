@@ -388,7 +388,7 @@ async function loadData() {
     fetchAll('menu_costs', '*'),
     fetchAll('expenses', 'id,expense_no,expense_date,accrual_month,amount,payment_account_id,vendor'),
     fetchAll('assets', 'id,name,category,purchase_price,purchase_date,in_service_date,useful_life_months,status,disposed_date,payment_account_id'),
-    fetchAll('liabilities', 'id,creditor_type,creditor_name,original_amount,paid_amount,status'),
+    fetchAll('liabilities', 'id,creditor_type,creditor_name,original_amount,paid_amount,status,start_date,note,asset_id'),
     fetchAll('payment_accounts', 'id,key,label_th,sort_order,active'),
     fetchAll('monthly_targets', '*'),
     fetchAll('account_balances', '*'),
@@ -690,7 +690,7 @@ function legend(items) { return `<div class="legend">${items.map(([c, t, sq, htm
 
 const TABS = {
   mgmt: [['overview', 'ภาพรวม'], ['sales', 'ยอดขาย'], ['menu', 'เมนู'], ['waste', 'ของเสีย'], ['buy', 'ของที่ซื้อ'], ['sim', 'คืนทุน']],
-  fin: [['pnl', 'กำไรขาดทุน'], ['balance', 'งบดุล'], ['cash', 'กระแสเงินสด'], ['assets', 'ทรัพย์สิน']],
+  fin: [['pnl', 'กำไรขาดทุน'], ['balance', 'งบดุล'], ['cash', 'กระแสเงินสด'], ['owner', 'บัญชีเจ้าของ'], ['assets', 'ทรัพย์สิน']],
 };
 const KIND = {
   mgmt: '<b>บัญชีบริหาร</b> — ใช้วางแผนและตัดสินใจ ตัวเลขจริงผสมเป้าหมายและสมมติฐาน (เงินเดือนเป้า, ต้นทุนตามสูตร, การจำลอง)',
@@ -760,7 +760,7 @@ function render() {
   const fresh = [`ยอดขายถึง ${thDate(D.lastSale)}`, `รายจ่ายบันทึกถึง ${thDate(D.lastExpense)}`];
   $('#fresh').innerHTML = `${fresh.join(' · ')} <button type="button" class="infobtn" id="kind-btn" aria-expanded="false">${ti('info-circle')} ${g === 'fin' ? 'บัญชีการเงิน' : 'บัญชีบริหาร'}คืออะไร</button>`;
   const v = $('#view'); v.className = '';
-  ({ overview: renderOverview, sales: renderSales, menu: renderMenu, waste: renderWaste, buy: renderBuy, sim: renderSim, pnl: renderPnl, balance: renderBalance, cash: renderCash, assets: renderAssets })[state.tab](v);
+  ({ overview: renderOverview, sales: renderSales, menu: renderMenu, waste: renderWaste, buy: renderBuy, sim: renderSim, pnl: renderPnl, balance: renderBalance, cash: renderCash, owner: renderOwner, assets: renderAssets })[state.tab](v);
   if (compose[state.tab]) compose[state.tab](v);
   $('#kind-btn').addEventListener('click', e => { const k = v.querySelector('p.kind'); if (k) k.remove(); else v.insertAdjacentHTML('afterbegin', `<p class="kind">${KIND[g]} · นำเข้ายอดขายจาก POS/Grab ตอนปิดเดือน</p>`); e.currentTarget.setAttribute('aria-expanded', String(!k)); });
   initSort(v);
@@ -1243,14 +1243,18 @@ function renderBalance(v) {
   const latestBal = new Map();
   for (const b of D.balances) { if (b.as_of >= asOf) continue; const cur = latestBal.get(b.payment_account_id); if (!cur || b.as_of > cur.as_of) latestBal.set(b.payment_account_id, b); }
   const cash = [...latestBal.values()].reduce((t, b) => t + num(b.balance), 0);
-  const ownerOwes = D.ownerEntries.filter(e => e.direction === 'owner_owes_shop' && e.status === 'active').reduce((t, e) => t + num(e.amount), 0);
+  const OL = ownerLedger(asOf), ownerOwes = OL.ownerOwes;
   const debts = new Map();
   for (const l of D.liabilities) { const out = num(l.original_amount) - num(l.paid_amount); if (out <= 0.005 || l.status === 'paid') continue; const k = l.creditor_name || 'ไม่ระบุ'; const d = debts.get(k) || { out: 0, n: 0, type: l.creditor_type }; d.out += out; d.n++; debts.set(k, d); }
+  const nCred = debts.size;
+  if (OL.lent) debts.set('เจ้าของจ่ายแทนร้าน (ไม่มีบิล)', { out: OL.lent, n: OL.nLent, type: 'owner' });
+  if (OL.repaid) debts.set('หัก: ร้านคืนเจ้าของแล้ว', { out: -OL.repaid, n: OL.nRepaid, type: 'owner' });
+  if (OL.offset) debts.set('หัก: หักลบกับที่เจ้าของค้างร้าน', { out: -OL.offset, n: OL.nOffset, type: 'owner' });
   const debtTotal = [...debts.values()].reduce((t, d) => t + d.out, 0);
   const stock = stockValue(asOf);
   const totalAssets = book + cash + ownerOwes + (stock ? stock.value : 0), equity = totalAssets - debtTotal;
   const eq = equityBooks(m);
-  D.lastBal = { book, cash, latestBal, debts, debtTotal, equity, totalAssets, ownerOwes, stock, books: eq.books };
+  D.lastBal = { book, cash, latestBal, debts, nCred, debtTotal, equity, totalAssets, ownerOwes, stock, books: eq.books };
   const accName = id => D.accounts.find(a => a.id === id)?.label_th || 'บัญชี';
   const cats = [...byCat.entries()].sort((a, b) => b[1].book - a[1].book);
   const lifeTxt = a => num(a.useful_life_months) > 0 ? `${num(a.useful_life_months)} ด.` : 'ไม่คิด';
@@ -1271,7 +1275,7 @@ function renderBalance(v) {
     <div class="grid kpis">
       <div class="card kpi"><div class="label">มูลค่าทรัพย์สินในร้าน (สุทธิ)</div><div class="value num">${baht(book)} ฿</div><div class="delta">ซื้อมา ${baht(price)} − เสื่อมไปแล้ว ${baht(acc)} · <a class="more" href="#" data-goto="assets">ดูรายชิ้น →</a></div></div>
       <div class="card kpi"><div class="label">เงินสด + เงินในบัญชี</div><div class="value num">${latestBal.size ? baht(cash) + ' ฿' : '–'}</div><div class="delta">${latestBal.size ? 'ยอดนับล่าสุดก่อนสิ้นเดือน' : 'ยังไม่มียอดนับ (เริ่ม 30 พ.ย.)'} · <a class="more" href="#cash-detail">แยกบัญชี</a></div></div>
-      <div class="card kpi"><div class="label">หนี้สินคงค้าง</div><div class="value num">${baht(debtTotal)} ฿</div><div class="delta">${debts.size} เจ้าหนี้</div></div>
+      <div class="card kpi"><div class="label">หนี้สินคงค้าง</div><div class="value num">${baht(debtTotal)} ฿</div><div class="delta">${nCred} เจ้าหนี้</div></div>
       <div class="card kpi"><div class="label">ส่วนของเจ้าของ</div><div class="value num ${equity < 0 ? 'neg' : ''}">${baht(equity)} ฿</div><div class="delta">ทรัพย์สินรวม − หนี้สิน${latestBal.size ? '' : ' (ยังไม่รวมเงินสด/ธนาคาร)'}</div></div>
     </div>
     <div class="grid two">
@@ -1352,15 +1356,119 @@ function reserveHtml(m, cash) {
     <p class="sub">ถ้าเดือนไหนขายไม่ได้เลย เงินสดที่มีจ่ายต้นทุนคงที่ + ซื้อของ + เงินเดือนตามขั้นเป้าได้กี่เดือน</p>${goalPart}`;
 }
 
+// ---------- owner <-> shop ledger ----------
+// shop owes owner = owner liabilities + owner-paid items without a bill − repayments − offsets
+// owner owes shop = personal spending from shop money − owner paybacks − offsets
+function ownerLedger(asOf = '9999') {
+  const inRange = e => e.status === 'active' && (!e.entry_date || e.entry_date < asOf);
+  const of = dir => D.ownerEntries.filter(e => e.direction === dir && inRange(e));
+  const sum = a => a.reduce((t, e) => t + num(e.amount), 0);
+  const liab = D.liabilities.filter(l => l.creditor_type === 'owner');
+  const debtDb = liab.reduce((t, l) => t + Math.max(0, num(l.original_amount) - num(l.paid_amount)), 0);
+  const lentR = of('shop_owes_owner'), repaidR = of('debt_repay'), offR = of('offset'), owesR = of('owner_owes_shop'), backR = of('settlement');
+  const L = { liab, debtDb, lent: sum(lentR), nLent: lentR.length, repaid: sum(repaidR), nRepaid: repaidR.length, offset: sum(offR), nOffset: offR.length, owes: sum(owesR), nOwes: owesR.length, back: sum(backR), nBack: backR.length };
+  L.shopOwes = L.debtDb + L.lent - L.repaid - L.offset;
+  L.ownerOwes = L.owes - L.back - L.offset;
+  L.net = L.shopOwes - L.ownerOwes;
+  return L;
+}
+const OWNER_KIND = {
+  liability: { label: 'เจ้าของออกให้ร้าน', f: 'paid', sign: '+' },
+  shop_owes_owner: { label: 'เจ้าของออกให้ร้าน', f: 'paid', sign: '+' },
+  debt_repay: { label: 'ร้านคืนเจ้าของ', f: 'repay', sign: '−' },
+  owner_owes_shop: { label: 'เจ้าของใช้เงินร้าน', f: 'use', sign: '+' },
+  settlement: { label: 'เจ้าของคืนร้าน', f: 'back', sign: '−' },
+  offset: { label: 'หักลบยอด', f: 'back', sign: '−' },
+  drawing: { label: 'เงินเดือนเจ้าของ', f: 'salary', sign: '' },
+};
+const OWNER_DESC = { meal: 'ค่าอาหาร', fuel: 'น้ำมัน', insurance: 'ประกัน', 'plant pots': 'กระถางต้นไม้', 'visiting a sick person': 'เยี่ยมคนป่วย', 'tried coffee at another shop': 'ลองกาแฟร้านอื่น', 'shopping 7-Eleven': '7-Eleven', 'BBQ buffet meal': 'บุฟเฟต์ปิ้งย่าง', 'Japanese rice meal': 'ข้าวญี่ปุ่น', unknown: 'ไม่ได้จดว่าค่าอะไร' };
+function ownerRows() {
+  const assetName = new Map(D.assets.map(a => [a.id, a.name]));
+  const rows = D.liabilities.filter(l => l.creditor_type === 'owner').map(l => {
+    const e = (l.note || '').match(/รายจ่าย (E-\d+)\s*([^(]*)/);
+    return { kind: 'liability', date: l.start_date, amount: num(l.original_amount), photos: [],
+      desc: l.asset_id && assetName.has(l.asset_id) ? assetName.get(l.asset_id) : e ? e[2].trim() || e[1] : 'เจ้าของออกเงินไปก่อน',
+      sub: l.asset_id ? 'ทรัพย์สิน' : e ? e[1] : '' };
+  });
+  for (const x of D.ownerEntries) {
+    if (x.status !== 'active' || !OWNER_KIND[x.direction]) continue;
+    const acct = D.accounts.find(a => a.id === x.payment_account_id)?.label_th || (x.account && !['unknown', 'owner_cash', 'transfer', 'cash_safe'].includes(x.account) ? x.account : { owner_cash: 'เงินสดเจ้าของ', transfer: 'โอน', cash_safe: 'เงินสดจาก safe' }[x.account] || '');
+    rows.push({ kind: x.direction, date: x.entry_date, amount: num(x.amount), photos: x.photo_paths || [], desc: OWNER_DESC[x.description] || x.description || OWNER_KIND[x.direction].label, sub: acct });
+  }
+  return rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+}
+async function showOwnerPhotos(paths) {
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.75);display:flex;flex-direction:column;align-items:center;gap:12px;padding:16px;overflow:auto';
+  box.innerHTML = '<button type="button" class="xbtn" style="background:var(--surface,#fff)">ปิด</button>';
+  box.addEventListener('click', e => { if (e.target === box || e.target.closest('button')) box.remove(); });
+  document.body.appendChild(box);
+  for (const p of paths) {
+    const { data, error } = await sb.storage.from('receipts').createSignedUrl(p, 120);
+    const n = document.createElement(error ? 'p' : 'img');
+    if (error) { n.textContent = 'เปิดรูปไม่ได้: ' + error.message; n.style.color = '#fff'; }
+    else { n.src = data.signedUrl; n.alt = 'สลิป'; n.style.cssText = 'max-width:min(100%,520px);border-radius:8px'; }
+    box.appendChild(n);
+  }
+}
+function renderOwner(v) {
+  const L = ownerLedger(), all = ownerRows(), satang = x => nf2.format(x);
+  const filters = [['all', 'ทั้งหมด'], ['paid', 'เจ้าของออกให้ร้าน'], ['repay', 'ร้านคืนเจ้าของ'], ['use', 'เจ้าของใช้เงินร้าน'], ['back', 'เจ้าของคืนร้าน / หักลบ'], ['salary', 'เงินเดือน']];
+  const line = (label, n, x, sign = '') => `<div><span>${label}${n == null ? '' : ` <span class="tag">${n} รายการ</span>`}</span><span>${x ? sign : ''}${satang(x)}</span></div>`;
+  const link = (t, label) => `<a class="xbtn" style="text-decoration:none;display:inline-flex;align-items:center" href="accounting.html#owner=${t}">${label}</a>`;
+  const salary = all.filter(r => r.kind === 'drawing').reduce((t, r) => t + r.amount, 0);
+  v.innerHTML = `
+    <div class="hero"><div class="hero-top"><span>${L.net >= 0 ? 'สุทธิแล้ว ร้านยังต้องคืนเจ้าของ' : 'สุทธิแล้ว เจ้าของต้องคืนร้าน'}</span></div>
+      <div class="hero-big num">${satang(Math.abs(L.net))} <small>บาท</small></div>
+      <div class="hero-sub">ยอดล่าสุดจากทุกรายการ ไม่ขึ้นกับเดือนที่เลือก · ยังไม่ได้หักลบกันจนกว่าจะกดหักลบ</div></div>
+    <div class="grid two" style="margin-top:12px">
+      <div class="card"><h2>ร้านค้างเจ้าของ</h2><div class="hero-big num" style="margin-bottom:6px">${satang(L.shopOwes)}</div>
+        <div class="lines num">
+          ${line('เจ้าของออกเงินให้ร้าน', L.liab.length, L.debtDb)}
+          ${line('เจ้าของจ่ายแทน ไม่มีบิล', L.nLent, L.lent, '+')}
+          ${line('ร้านคืนแล้ว', L.nRepaid, L.repaid, '−')}
+          ${line('หักลบแล้ว', L.nOffset, L.offset, '−')}
+        </div></div>
+      <div class="card"><h2>เจ้าของค้างร้าน</h2><div class="hero-big num" style="margin-bottom:6px">${satang(L.ownerOwes)}</div>
+        <div class="lines num">
+          ${line('ใช้เงินร้านส่วนตัว', L.nOwes, L.owes)}
+          ${line('เจ้าของคืนร้านแล้ว', L.nBack, L.back, '−')}
+          ${line('หักลบแล้ว', L.nOffset, L.offset, '−')}
+        </div></div>
+    </div>
+    <div class="card" style="margin-top:12px">
+      <h2>รายการ</h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px">
+        ${link('debt_repay', 'บันทึกร้านคืนเจ้าของ')}${link('settlement', 'บันทึกเจ้าของคืนร้าน')}${link('offset', 'หักลบยอด')}
+      </div>
+      <div class="seg" id="ow-filter" style="flex-wrap:wrap">${filters.map(([k, t]) => `<button type="button" data-k="${k}">${t}</button>`).join('')}</div>
+      <p class="sub" id="ow-count" style="margin-top:10px"></p>
+      <div class="scroll maxh"><table class="num"><thead><tr><th>วันที่</th><th>รายการ</th><th class="r">จำนวน</th></tr></thead><tbody id="ow-body"></tbody></table></div>
+    </div>`;
+  const draw = () => {
+    const k = state.ownerFilter || 'all';
+    const rows = all.filter(r => k === 'all' ? r.kind !== 'drawing' : OWNER_KIND[r.kind].f === k);
+    v.querySelectorAll('#ow-filter button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
+    $('#ow-count', v).textContent = `${rows.length} รายการ${k === 'all' ? '' : ` รวม ${satang(rows.reduce((t, r) => t + r.amount, 0))} บาท`}` + (k === 'all' ? ' (ไม่รวมเงินเดือน)' : k === 'salary' ? ' · เงินเดือนไม่นับเป็นการคืนหนี้ · มิ.ย. และ ก.ค. ยังไม่รู้ยอด' : '');
+    $('#ow-body', v).innerHTML = rows.map(r => `<tr>
+      <td style="white-space:nowrap">${r.date ? thDate(r.date) : 'ไม่ได้จดวัน'}</td>
+      <td style="white-space:normal;min-width:150px">${esc(r.desc)}<div style="font-size:12px;color:var(--text-muted)">${OWNER_KIND[r.kind].label}${r.sub ? ' · ' + esc(r.sub) : ''}${r.photos.length ? ` · <a href="#" data-photos="${esc(JSON.stringify(r.photos))}">ดูสลิป</a>` : ''}</div></td>
+      <td class="r" style="white-space:nowrap">${satang(r.amount)}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--text-muted)">ยังไม่มีรายการ</td></tr>';
+  };
+  $('#ow-filter', v).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; state.ownerFilter = b.dataset.k; draw(); });
+  $('#ow-body', v).addEventListener('click', e => { const a = e.target.closest('[data-photos]'); if (!a) return; e.preventDefault(); showOwnerPhotos(JSON.parse(a.dataset.photos)); });
+  draw();
+}
+
 // ---------- payback simulator ----------
 function simStart() {
   const nowM = ym(D.lastSale), asOf = addMonths(nowM, 1) + '-01';
-  const debtOwner = D.liabilities.filter(l => l.creditor_type === 'owner').reduce((t, l) => t + Math.max(0, num(l.original_amount) - num(l.paid_amount)), 0);
+  const OL = ownerLedger(asOf), debtOwner = OL.shopOwes;
   const debtOther = D.liabilities.filter(l => l.creditor_type !== 'owner').reduce((t, l) => t + Math.max(0, num(l.original_amount) - num(l.paid_amount)), 0);
   const latest = new Map(); for (const b of D.balances) { const c = latest.get(b.payment_account_id); if (!c || b.as_of > c.as_of) latest.set(b.payment_account_id, b); }
   const cash = [...latest.values()].reduce((t, b) => t + num(b.balance), 0);
   const cashDate = [...latest.values()].reduce((m, b) => b.as_of > m ? b.as_of : m, '');
-  const recv = D.ownerEntries.filter(e => e.direction === 'owner_owes_shop' && e.status === 'active').reduce((t, e) => t + num(e.amount), 0);
+  const recv = OL.ownerOwes;
   const book = D.assets.filter(a => a.status !== 'disposed' && a.purchase_date < asOf).reduce((t, a) => t + assetValue(a, asOf).book, 0);
   // defaults = last 3 complete months (trial May and the month in progress excluded)
   const ms = grossRatio(nowM).months; let st = 0, od = 0, go = 0;
@@ -1549,8 +1657,8 @@ function cashFlowOfMonth(m) {
   const ownerPaidExp = D.expenses.filter(e => ym(e.expense_date) === m && !inShop(e.payment_account_id)).reduce((t, e) => t + num(e.amount), 0);
   const capex = D.assets.filter(a => ym(a.purchase_date) === m && inShop(a.payment_account_id)).reduce((t, a) => t + num(a.purchase_price), 0);
   const ownerPaidAssets = D.assets.filter(a => ym(a.purchase_date) === m && !inShop(a.payment_account_id)).reduce((t, a) => t + num(a.purchase_price), 0);
-  const repay = D.liabPayments.filter(x => ym(x.payment_date) === m && inShop(x.payment_account_id)).reduce((t, x) => t + num(x.amount), 0);
-  const ent = dir => D.ownerEntries.filter(e => e.direction === dir && e.entry_date && ym(e.entry_date) === m).reduce((t, e) => t + num(e.amount), 0);
+  const ent = dir => D.ownerEntries.filter(e => e.direction === dir && e.status === 'active' && e.entry_date && ym(e.entry_date) === m).reduce((t, e) => t + num(e.amount), 0);
+  const repay = D.liabPayments.filter(x => ym(x.payment_date) === m && inShop(x.payment_account_id)).reduce((t, x) => t + num(x.amount), 0) + ent('debt_repay');
   const drawings = ent('drawing'), personal = ent('owner_owes_shop'), ownerBack = ent('settlement');
   const salesIn = s.store, grabIn = s.grab, lmIn = s.lineman;
   const op = salesIn + grabIn + lmIn - opPaid, inv = -capex, fin = -drawings - repay - personal + ownerBack;
@@ -2053,9 +2161,9 @@ const compose = {
     const st = B.equity < 0 ? ['a', `ส่วนของเจ้าของติดลบ ${baht(-B.equity)} ฿ (หนี้มากกว่าทรัพย์สิน)`] : ['g', `ส่วนของเจ้าของเป็นบวก ${money(B.equity)}`];
     layout(v, [head, statusEl(...st), moneyEl(B, ownerDebt), tilesEl([
       { icon: 'building-warehouse', label: 'ทรัพย์สินรวม', value: money(B.totalAssets), sub: 'ณ สิ้นเดือน', rows: [['อุปกรณ์หลังค่าเสื่อม', money(B.book)], ['เงินสด + ในบัญชี', money(B.cash)], ['เจ้าของค้างร้าน', money(B.ownerOwes)], ['สต็อกวัตถุดิบ', B.stock ? money(B.stock.value) : 'ยังไม่มี']], go: 'assets' },
-      { icon: 'credit-card', label: 'หนี้สินคงค้าง', value: money(B.debtTotal), sub: `${B.debts.size} เจ้าหนี้`, c: 'a', rows: [...B.debts.entries()].sort((a, b) => b[1].out - a[1].out).slice(0, 6).map(([k, d]) => [esc(k), money(d.out)]), go: 'debts' },
+      { icon: 'credit-card', label: 'หนี้สินคงค้าง', value: money(B.debtTotal), sub: `${B.nCred} เจ้าหนี้`, c: 'a', rows: [...B.debts.entries()].sort((a, b) => b[1].out - a[1].out).slice(0, 6).map(([k, d]) => [esc(k), money(d.out)]), go: 'debts' },
       { icon: 'user', label: 'ส่วนของเจ้าของ', value: money(B.equity), neg: B.equity < 0, sub: 'ทรัพย์สิน − หนี้', dot: B.equity < 0 ? 'r' : null, rows: [['ตามบัญชี (ทุน + กำไรสะสม − เบิก)', money(B.books)], ['ส่วนต่างที่ยังกระทบยอดไม่ได้', money(B.equity - B.books)]], go: 'debts' },
-      { icon: 'arrows-exchange', label: 'ร้านค้างเจ้าของ (สุทธิ)', value: money(ownerDebt - B.ownerOwes), sub: 'ยังไม่ได้หักลบจริง', rows: [['ร้านค้างเจ้าของ', money(ownerDebt)], ['เจ้าของค้างร้าน', '−' + money(B.ownerOwes)]], go: 'debts' },
+      { icon: 'arrows-exchange', label: 'ร้านค้างเจ้าของ (สุทธิ)', value: money(ownerDebt - B.ownerOwes), sub: 'ยังไม่ได้หักลบจริง', rows: [['ร้านค้างเจ้าของ', money(ownerDebt)], ['เจ้าของค้างร้าน', '−' + money(B.ownerOwes)]], act: goTab('owner'), goText: 'ไปบัญชีเจ้าของ' },
     ]),
       secEl('assets', 'ทรัพย์สิน เงินสำรอง และประวัติยอดนับ', 'ตาราง + กราฟ', 'building-warehouse', [left]),
       secEl('debts', 'หนี้สิน และส่วนของเจ้าของ', 'รายการ', 'credit-card', [right]),

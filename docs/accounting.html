@@ -102,6 +102,7 @@ input[type="file"] { scroll-margin-top: 90px; }
     <button data-tab="report">รายงานเดือน</button>
     <button data-tab="assets">ทรัพย์สิน/หนี้</button>
     <button data-tab="products">สินค้า</button>
+    <button data-tab="owner">บัญชีเจ้าของ</button>
   </div>
 
   <!-- TAB: เพิ่มรายจ่าย -->
@@ -430,6 +431,52 @@ input[type="file"] { scroll-margin-top: 90px; }
     </div>
   </div>
 
+  <!-- TAB: บัญชีเจ้าของ -->
+  <div id="tab-owner" class="tab-panel" style="display:none;">
+    <div class="card">
+      <div id="owner-balances" class="muted" style="margin-bottom:12px;">กำลังโหลด...</div>
+      <div class="field">
+        <label for="owner-type">จะบันทึกอะไร</label>
+        <select id="owner-type">
+          <option value="debt_repay">ร้านคืนเงินเจ้าของ</option>
+          <option value="settlement">เจ้าของคืนเงินให้ร้าน</option>
+          <option value="owner_owes_shop">เจ้าของใช้เงินร้านส่วนตัว</option>
+          <option value="shop_owes_owner">เจ้าของจ่ายแทนร้าน (ไม่มีบิล)</option>
+          <option value="offset">หักลบยอดสองฝั่ง (ไม่มีเงินโอน)</option>
+          <option value="drawing">เงินเดือนเจ้าของ</option>
+        </select>
+        <div id="owner-type-hint" class="muted" style="margin-top:4px; font-size:13px;"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="owner-date">วันที่</label><input id="owner-date" type="date"></div>
+        <div class="field"><label for="owner-amount">จำนวน (บาท)</label><input id="owner-amount" type="number" min="0" step="0.01" inputmode="decimal"></div>
+      </div>
+      <div class="field" id="owner-account-field">
+        <label for="owner-account" id="owner-account-label">บัญชีร้าน</label>
+        <select id="owner-account"></select>
+      </div>
+      <div class="field"><label for="owner-desc">รายการ</label><input id="owner-desc" type="text"></div>
+      <div class="field">
+        <label for="owner-photo-input">แนบรูปสลิป/เอกสาร (หลักฐาน, ถ้ามี — เลือกได้หลายรูป)</label>
+        <input id="owner-photo-input" type="file" accept="image/*" multiple>
+        <div id="owner-photo-status" class="muted" style="margin-top:4px;"></div>
+        <button id="clear-owner-photos-btn" type="button" style="display:none; margin-top:6px; font-size:12px; padding:3px 10px;">ล้างรูปที่แนบ</button>
+      </div>
+      <button id="save-owner-btn" class="primary" style="width:100%;">บันทึก</button>
+      <div id="owner-save-banner" style="display:none; margin-top:10px;"></div>
+    </div>
+    <div class="card">
+      <label style="margin-bottom:8px; display:block;">รายการล่าสุด</label>
+      <div class="table-scroll">
+        <table>
+          <thead><tr><th>วันที่</th><th>รายการ</th><th>จำนวน</th><th></th></tr></thead>
+          <tbody id="owner-list-tbody"></tbody>
+        </table>
+      </div>
+      <div class="muted" style="margin-top:8px; font-size:13px;">ดูประวัติทั้งหมด รวมของที่เจ้าของออกเงินให้ร้าน ได้ที่ <a href="dashboard.html">หน้าบ้าน</a> แท็บบัญชีการเงิน &gt; บัญชีเจ้าของ</div>
+    </div>
+  </div>
+
   <!-- TAB: สินค้า -->
   <div id="tab-products" class="tab-panel" style="display:none;">
     <div class="card">
@@ -619,6 +666,7 @@ async function afterLogin() {
   showApp();
   loadReconciliation();
   loadReport();
+  openOwnerTabFromHash();
 }
 
 // ---------- Tabs ----------
@@ -635,6 +683,7 @@ document.querySelectorAll('.tabbar button').forEach(btn => {
     if (btn.dataset.tab === 'assets') loadAssetsLiabilities();
     if (btn.dataset.tab === 'expense-list') loadExpenseList();
     if (btn.dataset.tab === 'products') loadProducts();
+    if (btn.dataset.tab === 'owner') loadOwnerLedger();
   });
 });
 
@@ -2629,6 +2678,170 @@ document.getElementById('clear-filter-btn').addEventListener('click', () => {
   document.getElementById('filter-category').value = '';
   document.getElementById('filter-account').value = '';
   loadExpenseList();
+});
+
+// ---------- Owner <-> shop ledger ----------
+const OWNER_TYPES = {
+  debt_repay:      { label: 'ร้านคืนเงินเจ้าของ', account: 'จ่ายจากบัญชีร้าน', hint: 'ร้านโอนคืนเงินที่เจ้าของเคยออกให้ หรือเจ้าของใช้เงินร้านส่วนตัวแล้วให้นับเป็นการคืน · ยอดร้านค้างเจ้าของลดลง' },
+  settlement:      { label: 'เจ้าของคืนเงินให้ร้าน', account: 'เข้าบัญชีร้าน', hint: 'เจ้าของโอนเงินกลับเข้าร้าน · ยอดเจ้าของค้างร้านลดลง' },
+  owner_owes_shop: { label: 'เจ้าของใช้เงินร้านส่วนตัว', account: 'จ่ายจากบัญชีร้าน', hint: 'ของส่วนตัวที่จ่ายด้วยเงินร้าน และเจ้าของจะคืนทีหลัง · ยอดเจ้าของค้างร้านเพิ่มขึ้น' },
+  shop_owes_owner: { label: 'เจ้าของจ่ายแทนร้าน (ไม่มีบิล)', account: null, hint: 'ใช้เฉพาะตอนที่ยังไม่ได้ลงเป็นรายจ่าย ถ้ามีบิลให้ลงที่ "เพิ่มรายจ่าย" ไม่งั้นจะนับซ้ำ · ยอดร้านค้างเจ้าของเพิ่มขึ้น' },
+  offset:          { label: 'หักลบยอด', account: null, hint: 'เอายอดที่เจ้าของค้างร้าน ไปหักกับยอดที่ร้านค้างเจ้าของ ไม่มีเงินโอนจริง · ลดทั้งสองฝั่งเท่ากัน' },
+  drawing:         { label: 'เงินเดือนเจ้าของ', account: 'จ่ายจากบัญชีร้าน', hint: 'เงินเดือนหรือเงินที่เจ้าของเบิก ไม่นับเป็นการคืนหนี้' },
+};
+let ownerPhotoBlobs = [];
+let ownerTotals = null;
+
+function ownerToday() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function openOwnerTabFromHash() {
+  const m = location.hash.match(/^#owner=(\w+)$/);
+  if (!m || !OWNER_TYPES[m[1]]) return;
+  document.getElementById('owner-type').value = m[1];
+  history.replaceState(null, '', location.pathname + location.search);
+  document.querySelector('.tabbar button[data-tab="owner"]').click();
+}
+
+function updateOwnerForm() {
+  const t = OWNER_TYPES[document.getElementById('owner-type').value];
+  document.getElementById('owner-type-hint').textContent = t.hint;
+  document.getElementById('owner-account-field').style.display = t.account ? '' : 'none';
+  if (t.account) document.getElementById('owner-account-label').textContent = t.account;
+  const amount = document.getElementById('owner-amount');
+  amount.placeholder = document.getElementById('owner-type').value === 'offset' && ownerTotals
+    ? 'หักได้สูงสุด ' + money(Math.max(0, Math.min(ownerTotals.shopOwes, ownerTotals.ownerOwes))) : '';
+}
+
+async function loadOwnerLedger() {
+  const sel = document.getElementById('owner-account');
+  const keep = sel.value;
+  sel.innerHTML = '<option value="">— เลือกบัญชี —</option>' + paymentAccounts
+    .filter(a => ['scb', 'ktb', 'krungsri', 'cash'].includes(a.key))
+    .map(a => `<option value="${a.id}">${escapeHtml(a.label_th)}</option>`).join('');
+  sel.value = keep;
+  const date = document.getElementById('owner-date');
+  if (!date.value) date.value = ownerToday();
+  const box = document.getElementById('owner-balances');
+  const tbody = document.getElementById('owner-list-tbody');
+  const [entRes, liabRes] = await Promise.all([
+    sbClient.from('owner_account_entries').select('*').eq('status', 'active').order('entry_date', { ascending: false, nullsFirst: false }).order('id', { ascending: false }).limit(1000),
+    sbClient.from('liabilities').select('original_amount,paid_amount').eq('creditor_type', 'owner').limit(1000),
+  ]);
+  if (entRes.error || liabRes.error) {
+    ownerTotals = null;
+    box.textContent = 'โหลดไม่สำเร็จ: ' + (entRes.error || liabRes.error).message;
+    return;
+  }
+  const rows = entRes.data;
+  const sum = dir => rows.filter(r => r.direction === dir).reduce((t, r) => t + Number(r.amount), 0);
+  const debt = liabRes.data.reduce((t, l) => t + Math.max(0, Number(l.original_amount) - Number(l.paid_amount)), 0);
+  const shopOwes = debt + sum('shop_owes_owner') - sum('debt_repay') - sum('offset');
+  const ownerOwes = sum('owner_owes_shop') - sum('settlement') - sum('offset');
+  ownerTotals = { shopOwes, ownerOwes };
+  box.innerHTML = `ร้านค้างเจ้าของ <b>${money(shopOwes)}</b><br>เจ้าของค้างร้าน <b>${money(ownerOwes)}</b><br>สุทธิ ${shopOwes >= ownerOwes ? 'ร้านต้องคืนเจ้าของ' : 'เจ้าของต้องคืนร้าน'} <b>${money(Math.abs(shopOwes - ownerOwes))}</b>`;
+  updateOwnerForm();
+  const recent = rows.filter(r => OWNER_TYPES[r.direction]).slice(0, 30);
+  tbody.innerHTML = recent.map(r => `
+    <tr>
+      <td style="white-space:nowrap;">${r.entry_date ? escapeHtml(r.entry_date) : 'ไม่ได้จดวัน'}</td>
+      <td>${escapeHtml(r.description || '')}<div class="muted" style="font-size:12px;">${OWNER_TYPES[r.direction].label}</div></td>
+      <td style="white-space:nowrap; text-align:right;">${money(Number(r.amount))}</td>
+      <td style="white-space:nowrap;">
+        ${(r.photo_paths || []).length ? `<button type="button" class="owner-photo-view" data-id="${r.id}" style="padding:2px 10px; font-size:12px;">สลิป</button>` : ''}
+        <button type="button" class="owner-void" data-id="${r.id}" style="padding:2px 10px; font-size:12px;">ลบ</button>
+      </td>
+    </tr>`).join('') || '<tr><td colspan="4" class="muted">ยังไม่มีรายการ</td></tr>';
+  tbody.querySelectorAll('.owner-photo-view').forEach(b => b.addEventListener('click', () => {
+    viewPhotosInModal(recent.find(r => String(r.id) === b.dataset.id).photo_paths);
+  }));
+  tbody.querySelectorAll('.owner-void').forEach(b => b.addEventListener('click', async () => {
+    const r = recent.find(x => String(x.id) === b.dataset.id);
+    if (!confirm(`ลบ "${r.description || OWNER_TYPES[r.direction].label}" ${money(Number(r.amount))} ออกจากยอด?`)) return;
+    const { error } = await sbClient.from('owner_account_entries').update({ status: 'void' }).eq('id', r.id);
+    if (error) { alert('ลบไม่สำเร็จ: ' + error.message); return; }
+    loadOwnerLedger();
+  }));
+}
+
+function resetOwnerPhotos() {
+  ownerPhotoBlobs = [];
+  document.getElementById('owner-photo-input').value = '';
+  document.getElementById('owner-photo-status').textContent = '';
+  document.getElementById('clear-owner-photos-btn').style.display = 'none';
+}
+
+document.getElementById('owner-type').addEventListener('change', updateOwnerForm);
+document.getElementById('clear-owner-photos-btn').addEventListener('click', resetOwnerPhotos);
+document.getElementById('owner-photo-input').addEventListener('change', async (e) => {
+  const rawFiles = Array.from(e.target.files || []);
+  if (rawFiles.length === 0) return;
+  const files = await previewPhotosBeforeConfirm(rawFiles);
+  e.target.value = '';
+  if (!files) return;
+  const status = document.getElementById('owner-photo-status');
+  status.textContent = 'กำลังเตรียมรูป...';
+  try {
+    ownerPhotoBlobs = ownerPhotoBlobs.concat(await Promise.all(files.map(f => downscaleImage(f))));
+    status.textContent = `แนบแล้ว ${ownerPhotoBlobs.length} รูป ✓`;
+    document.getElementById('clear-owner-photos-btn').style.display = 'inline-block';
+  } catch (err) {
+    console.error(err);
+    status.textContent = 'แนบรูปไม่สำเร็จ ลองใหม่อีกครั้ง';
+  }
+});
+
+document.getElementById('save-owner-btn').addEventListener('click', async () => {
+  const btn = document.getElementById('save-owner-btn');
+  const banner = document.getElementById('owner-save-banner');
+  const fail = msg => { banner.className = 'banner err'; banner.textContent = msg; banner.style.display = 'block'; };
+  const direction = document.getElementById('owner-type').value;
+  const t = OWNER_TYPES[direction];
+  const date = document.getElementById('owner-date').value;
+  const amount = Math.round(Number(document.getElementById('owner-amount').value) * 100) / 100;
+  const acct = paymentAccounts.find(a => a.id === document.getElementById('owner-account').value);
+  if (!date || !(amount > 0)) return fail('ใส่วันที่และจำนวนเงินให้ครบ');
+  if (t.account && !acct) return fail('เลือกบัญชีร้านก่อน');
+  if (direction === 'offset') {
+    if (!ownerTotals) return fail('ยังโหลดยอดค้างไม่ได้ ลองเปิดแท็บนี้ใหม่');
+    const max = Math.max(0, Math.min(ownerTotals.shopOwes, ownerTotals.ownerOwes));
+    if (amount > max + 0.005) return fail('หักได้ไม่เกิน ' + money(max));
+    if (!confirm(`หักลบ ${money(amount)}\nร้านค้างเจ้าของ ${money(ownerTotals.shopOwes)} → ${money(ownerTotals.shopOwes - amount)}\nเจ้าของค้างร้าน ${money(ownerTotals.ownerOwes)} → ${money(ownerTotals.ownerOwes - amount)}`)) return;
+  }
+  btn.disabled = true;
+  banner.style.display = 'none';
+  const paths = [];
+  try {
+    for (let i = 0; i < ownerPhotoBlobs.length; i++) {
+      const path = `owner-ledger/${date}-${Date.now()}-${i}.jpg`;
+      const { error } = await sbClient.storage.from('receipts').upload(path, ownerPhotoBlobs[i], { contentType: 'image/jpeg' });
+      if (error) throw error;
+      paths.push(path);
+    }
+    const { error } = await sbClient.from('owner_account_entries').insert({
+      entry_date: date, amount, direction,
+      description: document.getElementById('owner-desc').value.trim() || t.label,
+      account: acct ? acct.key.toUpperCase() : null,
+      payment_account_id: acct ? acct.id : null,
+      photo_paths: paths, source: 'accounting.html',
+    });
+    if (error) throw error;
+    banner.className = 'banner ok';
+    banner.textContent = 'บันทึกแล้ว ✓';
+    banner.style.display = 'block';
+    document.getElementById('owner-amount').value = '';
+    document.getElementById('owner-desc').value = '';
+    resetOwnerPhotos();
+    loadOwnerLedger();
+  } catch (err) {
+    console.error(err);
+    if (paths.length) await sbClient.storage.from('receipts').remove(paths);
+    fail('บันทึกไม่สำเร็จ: ' + (err.message || String(err)));
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 function escapeHtml(s) {
