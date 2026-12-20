@@ -1284,7 +1284,7 @@ function renderBalance(v) {
           <div><span>ทรัพย์สินถาวรหลังค่าเสื่อม (${active.length} รายการ)</span><span>${baht(book)}</span></div>
           ${[...latestBal.values()].map(b => `<div><span>${esc(accName(b.payment_account_id))} <span class="tag">${esc(b.as_of)}</span></span><span>${baht(b.balance)}</span></div>`).join('') || '<div><span>เงินสด/ธนาคาร</span><span style="color:var(--text-muted)">ยังไม่นับ</span></div>'}
           <div><span>สต็อกวัตถุดิบ ${stock ? `<span class="tag">นับ ${thDate(stock.date)}</span>` : ''}</span><span>${stock ? baht(stock.value) : '<span style="color:var(--text-muted)">ยังไม่มีข้อมูลจาก POS</span>'}</span></div>
-          <div><span>เจ้าของค้างร้าน (ใช้เงินร้านส่วนตัว)</span><span>${baht(ownerOwes)}</span></div>
+          ${ownerOwes ? `<div><span>เจ้าของค้างร้าน (ใช้เงินร้านส่วนตัว)</span><span>${baht(ownerOwes)}</span></div>` : ''}
           <div class="total"><span>ทรัพย์สินรวม</span><span>${baht(totalAssets)}</span></div>
         </div>
         <h3 style="margin-top:16px">มูลค่าสุทธิตามหมวด</h3>
@@ -1302,10 +1302,9 @@ function renderBalance(v) {
         <h3 style="margin-top:16px">บัญชีเจ้าของ ↔ ร้าน</h3>
         <div class="lines num">
           <div><span>ร้านค้างเจ้าของ (หนี้เจ้าของในระบบ)</span><span>${baht([...debts.values()].filter(d => d.type === 'owner').reduce((t, d) => t + d.out, 0))}</span></div>
-          <div><span>เจ้าของค้างร้าน</span><span>−${baht(ownerOwes)}</span></div>
-          <div class="total"><span>สุทธิ ร้านค้างเจ้าของ</span><span>${baht([...debts.values()].filter(d => d.type === 'owner').reduce((t, d) => t + d.out, 0) - ownerOwes)}</span></div>
+          ${ownerOwes ? `<div><span>เจ้าของค้างร้าน</span><span>−${baht(ownerOwes)}</span></div>
+          <div class="total"><span>สุทธิ ร้านค้างเจ้าของ</span><span>${baht([...debts.values()].filter(d => d.type === 'owner').reduce((t, d) => t + d.out, 0) - ownerOwes)}</span></div>` : ''}
         </div>
-        <p class="sub" style="margin-top:8px">ยังไม่ได้หักลบกันจริง — หักเมื่อเจ้าของตกลง</p>
         <h3 style="margin-top:16px">ส่วนของเจ้าของมาจากไหน</h3>
         <div class="lines num">
           <div><span>ทุนเจ้าของ (ของที่ให้ร้าน เช่นแลกแต้ม Kmarket)</span><span>${baht(eq.capital)}</span></div>
@@ -1375,10 +1374,7 @@ function ownerLedger(asOf = '9999') {
 const OWNER_KIND = {
   liability: { label: 'เจ้าของออกให้ร้าน', f: 'paid', sign: '+' },
   shop_owes_owner: { label: 'เจ้าของออกให้ร้าน', f: 'paid', sign: '+' },
-  debt_repay: { label: 'ร้านคืนเจ้าของ', f: 'repay', sign: '−' },
-  owner_owes_shop: { label: 'เจ้าของใช้เงินร้าน', f: 'use', sign: '+' },
-  settlement: { label: 'เจ้าของคืนร้าน', f: 'back', sign: '−' },
-  offset: { label: 'หักลบยอด', f: 'back', sign: '−' },
+  debt_repay: { label: 'เงินร้านออกให้เจ้าของ', f: 'repay', sign: '−' },
   drawing: { label: 'เงินเดือนเจ้าของ', f: 'salary', sign: '' },
 };
 const OWNER_DESC = { meal: 'ค่าอาหาร', fuel: 'น้ำมัน', insurance: 'ประกัน', 'plant pots': 'กระถางต้นไม้', 'visiting a sick person': 'เยี่ยมคนป่วย', 'tried coffee at another shop': 'ลองกาแฟร้านอื่น', 'shopping 7-Eleven': '7-Eleven', 'BBQ buffet meal': 'บุฟเฟต์ปิ้งย่าง', 'Japanese rice meal': 'ข้าวญี่ปุ่น', unknown: 'ไม่ได้จดว่าค่าอะไร' };
@@ -1386,14 +1382,14 @@ function ownerRows() {
   const assetName = new Map(D.assets.map(a => [a.id, a.name]));
   const rows = D.liabilities.filter(l => l.creditor_type === 'owner').map(l => {
     const e = (l.note || '').match(/รายจ่าย (E-\d+)\s*([^(]*)/);
-    return { kind: 'liability', date: l.start_date, amount: num(l.original_amount), photos: [],
+    return { kind: 'liability', ref: e ? e[1] : '', date: l.start_date, amount: num(l.original_amount), photos: [],
       desc: l.asset_id && assetName.has(l.asset_id) ? assetName.get(l.asset_id) : e ? e[2].trim() || e[1] : 'เจ้าของออกเงินไปก่อน',
       sub: l.asset_id ? 'ทรัพย์สิน' : e ? e[1] : '' };
   });
   for (const x of D.ownerEntries) {
     if (x.status !== 'active' || !OWNER_KIND[x.direction]) continue;
     const acct = D.accounts.find(a => a.id === x.payment_account_id)?.label_th || (x.account && !['unknown', 'owner_cash', 'transfer', 'cash_safe'].includes(x.account) ? x.account : { owner_cash: 'เงินสดเจ้าของ', transfer: 'โอน', cash_safe: 'เงินสดจาก safe' }[x.account] || '');
-    rows.push({ kind: x.direction, date: x.entry_date, amount: num(x.amount), photos: x.photo_paths || [], desc: OWNER_DESC[x.description] || x.description || OWNER_KIND[x.direction].label, sub: acct });
+    rows.push({ kind: x.direction, ref: 'OW-' + x.id, ent: true, date: x.entry_date, amount: num(x.amount), photos: x.photo_paths || [], desc: OWNER_DESC[x.description] || x.description || OWNER_KIND[x.direction].label, sub: acct });
   }
   return rows.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 }
@@ -1413,33 +1409,24 @@ async function showOwnerPhotos(paths) {
 }
 function renderOwner(v) {
   const L = ownerLedger(), all = ownerRows(), satang = x => nf2.format(x);
-  const filters = [['all', 'ทั้งหมด'], ['paid', 'เจ้าของออกให้ร้าน'], ['repay', 'ร้านคืนเจ้าของ'], ['use', 'เจ้าของใช้เงินร้าน'], ['back', 'เจ้าของคืนร้าน / หักลบ'], ['salary', 'เงินเดือน']];
+  const filters = [['all', 'ทั้งหมด'], ['paid', 'เจ้าของออกให้ร้าน'], ['repay', 'เงินร้านออกให้เจ้าของ'], ['salary', 'เงินเดือน'], ['noslip', 'ขาดสลิป']];
   const line = (label, n, x, sign = '') => `<div><span>${label}${n == null ? '' : ` <span class="tag">${n} รายการ</span>`}</span><span>${x ? sign : ''}${satang(x)}</span></div>`;
   const link = (t, label) => `<a class="xbtn" style="text-decoration:none;display:inline-flex;align-items:center" href="accounting.html#owner=${t}">${label}</a>`;
   const salary = all.filter(r => r.kind === 'drawing').reduce((t, r) => t + r.amount, 0);
   v.innerHTML = `
     <div class="hero"><div class="hero-top"><span>${L.net >= 0 ? 'สุทธิแล้ว ร้านยังต้องคืนเจ้าของ' : 'สุทธิแล้ว เจ้าของต้องคืนร้าน'}</span></div>
       <div class="hero-big num">${satang(Math.abs(L.net))} <small>บาท</small></div>
-      <div class="hero-sub">ยอดล่าสุดจากทุกรายการ ไม่ขึ้นกับเดือนที่เลือก · ยังไม่ได้หักลบกันจนกว่าจะกดหักลบ</div></div>
-    <div class="grid two" style="margin-top:12px">
-      <div class="card"><h2>ร้านค้างเจ้าของ</h2><div class="hero-big num" style="margin-bottom:6px">${satang(L.shopOwes)}</div>
-        <div class="lines num">
-          ${line('เจ้าของออกเงินให้ร้าน', L.liab.length, L.debtDb)}
-          ${line('เจ้าของจ่ายแทน ไม่มีบิล', L.nLent, L.lent, '+')}
-          ${line('ร้านคืนแล้ว', L.nRepaid, L.repaid, '−')}
-          ${line('หักลบแล้ว', L.nOffset, L.offset, '−')}
-        </div></div>
-      <div class="card"><h2>เจ้าของค้างร้าน</h2><div class="hero-big num" style="margin-bottom:6px">${satang(L.ownerOwes)}</div>
-        <div class="lines num">
-          ${line('ใช้เงินร้านส่วนตัว', L.nOwes, L.owes)}
-          ${line('เจ้าของคืนร้านแล้ว', L.nBack, L.back, '−')}
-          ${line('หักลบแล้ว', L.nOffset, L.offset, '−')}
-        </div></div>
-    </div>
+      <div class="hero-sub">ยอดล่าสุดจากทุกรายการ ไม่ขึ้นกับเดือนที่เลือก</div></div>
+    <div class="card" style="margin-top:12px"><h2>ร้านค้างเจ้าของ</h2><div class="hero-big num" style="margin-bottom:6px">${satang(L.shopOwes)}</div>
+      <div class="lines num">
+        ${line('เจ้าของออกเงินให้ร้าน (มีบิล)', L.liab.length, L.debtDb)}
+        ${line('เจ้าของจ่ายแทน ไม่มีบิล', L.nLent, L.lent, '+')}
+        ${line('เงินร้านออกให้เจ้าของ (คืนหนี้ / ใช้ส่วนตัว)', L.nRepaid, L.repaid, '−')}
+      </div></div>
     <div class="card" style="margin-top:12px">
       <h2>รายการ</h2>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 12px">
-        ${link('debt_repay', 'บันทึกร้านคืนเจ้าของ')}${link('settlement', 'บันทึกเจ้าของคืนร้าน')}${link('offset', 'หักลบยอด')}
+        ${link('debt_repay', 'บันทึกเงินร้านออกให้เจ้าของ')}${link('shop_owes_owner', 'บันทึกเจ้าของออกเงินให้ร้าน')}
       </div>
       <div class="seg" id="ow-filter" style="flex-wrap:wrap">${filters.map(([k, t]) => `<button type="button" data-k="${k}">${t}</button>`).join('')}</div>
       <p class="sub" id="ow-count" style="margin-top:10px"></p>
@@ -1447,12 +1434,12 @@ function renderOwner(v) {
     </div>`;
   const draw = () => {
     const k = state.ownerFilter || 'all';
-    const rows = all.filter(r => k === 'all' ? r.kind !== 'drawing' : OWNER_KIND[r.kind].f === k);
+    const rows = all.filter(r => k === 'noslip' ? r.ent && !r.photos.length : k === 'all' ? r.kind !== 'drawing' : OWNER_KIND[r.kind].f === k);
     v.querySelectorAll('#ow-filter button').forEach(b => b.classList.toggle('on', b.dataset.k === k));
-    $('#ow-count', v).textContent = `${rows.length} รายการ${k === 'all' ? '' : ` รวม ${satang(rows.reduce((t, r) => t + r.amount, 0))} บาท`}` + (k === 'all' ? ' (ไม่รวมเงินเดือน)' : k === 'salary' ? ' · เงินเดือนไม่นับเป็นการคืนหนี้ · มิ.ย. และ ก.ค. ยังไม่รู้ยอด' : '');
+    $('#ow-count', v).textContent = `${rows.length} รายการ${k === 'all' || k === 'noslip' ? '' : ` รวม ${satang(rows.reduce((t, r) => t + r.amount, 0))} บาท`}` + (k === 'noslip' ? ' · รายการที่บันทึกเองและยังไม่มีรูปสลิป แนบได้ที่หลังบ้าน แท็บบัญชีเจ้าของ' : k === 'all' ? ' (ไม่รวมเงินเดือน)' : k === 'salary' ? ' · เงินเดือนไม่นับเป็นการคืนหนี้ · มิ.ย. และ ก.ค. ยังไม่รู้ยอด' : '');
     $('#ow-body', v).innerHTML = rows.map(r => `<tr>
       <td style="white-space:nowrap">${r.date ? thDate(r.date) : 'ไม่ได้จดวัน'}</td>
-      <td style="white-space:normal;min-width:150px">${esc(r.desc)}<div style="font-size:12px;color:var(--text-muted)">${OWNER_KIND[r.kind].label}${r.sub ? ' · ' + esc(r.sub) : ''}${r.photos.length ? ` · <a href="#" data-photos="${esc(JSON.stringify(r.photos))}">ดูสลิป</a>` : ''}</div></td>
+      <td style="white-space:normal;min-width:150px">${esc(r.desc)}<div style="font-size:12px;color:var(--text-muted)">${r.ref ? esc(r.ref) + ' · ' : ''}${OWNER_KIND[r.kind].label}${r.sub ? ' · ' + esc(r.sub) : ''}${r.ent && !r.photos.length ? ' · <span style="color:#e0a030">ยังไม่มีสลิป</span>' : ''}${r.photos.length ? ` · <a href="#" data-photos="${esc(JSON.stringify(r.photos))}">ดูสลิป</a>` : ''}</div></td>
       <td class="r" style="white-space:nowrap">${satang(r.amount)}</td></tr>`).join('') || '<tr><td colspan="3" style="color:var(--text-muted)">ยังไม่มีรายการ</td></tr>';
   };
   $('#ow-filter', v).addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; state.ownerFilter = b.dataset.k; draw(); });
@@ -1491,7 +1478,7 @@ function renderSim(v) {
         <div class="kpi"><div class="label">หนี้ร้านต่อเจ้าของ</div><div class="value num" style="font-size:20px">${baht(S0.debtOwner)} ฿</div></div>
         <div class="kpi"><div class="label">เงินสด + เงินในบัญชี</div><div class="value num" style="font-size:20px">${baht(S0.cash)} ฿</div><div class="delta">ยอดนับ ${thDate(S0.cashDate)}</div></div>
         <div class="kpi"><div class="label">อุปกรณ์หลังค่าเสื่อม</div><div class="value num" style="font-size:20px">${baht(S0.book)} ฿</div></div>
-        <div class="kpi"><div class="label">ส่วนของเจ้าของตอนนี้</div><div class="value num ${equity0 < 0 ? 'neg' : ''}" style="font-size:20px">${baht(equity0)} ฿</div><div class="delta">รวมเจ้าของค้างร้าน ${baht(S0.recv)}</div></div>
+        <div class="kpi"><div class="label">ส่วนของเจ้าของตอนนี้</div><div class="value num ${equity0 < 0 ? 'neg' : ''}" style="font-size:20px">${baht(equity0)} ฿</div><div class="delta">${S0.recv ? `รวมเจ้าของค้างร้าน ${baht(S0.recv)}` : ''}</div></div>
       </div></div>
     <div class="grid two" style="margin-top:12px">
       <div class="card" id="sim-controls"><div class="rowflex"><h2>สมมติฐานต่อเดือน</h2>
@@ -1503,7 +1490,7 @@ function renderSim(v) {
         <div class="seg" id="sim-salary" style="margin:-4px 0 10px">${[0, setting('salary_low'), setting('salary_target')].filter(x => x != null).map(x => `<button data-v="${x}">${x ? kNum(x) : 'ไม่เบิก'}</button>`).join('')}</div>
         ${ctl('repay', 'คืนหนี้เจ้าของต่อเดือน', 0, 20000, 500, '฿')}
         ${ctl('rent', 'ค่าเช่า (ถ้าย้าย/ขยายร้าน)', 0, 20000, 500, '฿')}
-        <label class="chk"><input type="checkbox" id="sim-offset" ${sim.offset ? 'checked' : ''}> หักลบที่เจ้าของค้างร้าน ${baht(S0.recv)} ฿ กับหนี้ก่อน</label>
+        ${S0.recv ? `<label class="chk"><input type="checkbox" id="sim-offset" ${sim.offset ? 'checked' : ''}> หักลบที่เจ้าของค้างร้าน ${baht(S0.recv)} ฿ กับหนี้ก่อน</label>` : ''}
       </div>
       <div class="card"><h2>ผลลัพธ์</h2><div id="sim-out"></div></div>
     </div>
@@ -1568,7 +1555,7 @@ function renderSim(v) {
     chart = new Chart($('#c-sim'), { type: 'line', data, options: o }); charts.push(chart);
   };
   $('#sim-controls').addEventListener('input', e => { const k = e.target.dataset?.k; if (k) { sim[k] = Number(e.target.value); update(); } });
-  $('#sim-offset').addEventListener('change', e => { sim.offset = e.target.checked; update(); });
+  $('#sim-offset')?.addEventListener('change', e => { sim.offset = e.target.checked; update(); });
   const setVals = o => { Object.assign(sim, o); for (const k of Object.keys(o)) { const el = $(`#sim-${k}`); if (el && el.type === 'range') el.value = sim[k]; } update(); };
   $('#sim-salary').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setVals({ salary: Number(b.dataset.v) }); });
   $('#sim-preset').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
@@ -1675,7 +1662,7 @@ function renderCash(v) {
   h += sumRow('เงินสดต้นเดือน (ตามบัญชี)', c => c.open, '');
   h += head('จากการขายและดำเนินงาน') + row('&nbsp;&nbsp;รับจากหน้าร้าน + ' + CH.gov + ' (POS)', c => c.salesIn) + row('&nbsp;&nbsp;รับจาก ' + CH.grab + ' (เงินโอน)', c => c.grabIn) + row('&nbsp;&nbsp;รับจาก ' + CH.lm + ' (เงินโอน)', c => c.lmIn) + row('&nbsp;&nbsp;จ่ายค่าของ/ค่าใช้จ่าย จากบัญชีร้าน', c => c.opPaid, '', true) + sumRow('เงินสดจากการดำเนินงาน', c => c.op);
   h += head('การลงทุน') + row('&nbsp;&nbsp;ซื้อทรัพย์สิน จากบัญชีร้าน', c => c.capex, '', true) + sumRow('เงินสดจากการลงทุน', c => c.inv);
-  h += head('เงินเจ้าของ') + row('&nbsp;&nbsp;เจ้าของเบิกเงินเดือน', c => c.drawings, '', true) + row('&nbsp;&nbsp;คืนหนี้เจ้าของ', c => c.repay, '', true) + row('&nbsp;&nbsp;เจ้าของใช้เงินร้านส่วนตัว', c => c.personal, '', true) + row('&nbsp;&nbsp;เจ้าของคืนเงินให้ร้าน', c => c.ownerBack) + sumRow('เงินสดจากเงินเจ้าของ', c => c.fin);
+  h += head('เงินเจ้าของ') + row('&nbsp;&nbsp;เจ้าของเบิกเงินเดือน', c => c.drawings, '', true) + row('&nbsp;&nbsp;เงินร้านออกให้เจ้าของ (คืนหนี้ / ใช้ส่วนตัว)', c => c.repay, '', true) + sumRow('เงินสดจากเงินเจ้าของ', c => c.fin);
   h += sumRow('เงินสดเพิ่ม (ลด) สุทธิ', c => c.net) + sumRow('เงินสดปลายเดือน (ตามบัญชี)', c => c.close, 'sum total');
   h += head('ไม่ผ่านเงินร้าน (เจ้าของจ่ายแทน → เพิ่มหนี้เจ้าของหรือทุน)') + row('&nbsp;&nbsp;ค่าใช้จ่ายที่เจ้าของจ่ายแทน', c => c.ownerPaidExp) + row('&nbsp;&nbsp;ทรัพย์สินที่เจ้าของจ่ายแทน', c => c.ownerPaidAssets);
   h += '</tbody></table>';
@@ -2178,8 +2165,8 @@ const compose = {
     const gap = lines[2] ? parseFloat(lines[2][1].replace(/,/g, '').replace(/−/g, '-')) : null;
     const st = gap == null ? ['n', 'ยังไม่มียอดนับเงินจริงให้เทียบ'] : gap < -1000 ? ['r', `เงินที่นับได้จริงน้อยกว่าที่บัญชีบอก ${baht(-gap)} ฿ ต้องตรวจ`] : gap < 0 ? ['a', `เงินจริงน้อยกว่าบัญชี ${baht(-gap)} ฿`] : ['g', 'เงินที่นับได้จริงไม่น้อยกว่าบัญชี'];
     layout(v, [statusEl(...st), tilesEl([
-      { icon: 'arrow-down-left', label: `เงินเข้า ${monthLabel(m)}`, value: money(inn), sub: 'เข้าบัญชีร้าน', c: 'g', rows: [['หน้าร้าน + ' + CH.gov, money(c.salesIn)], [CH.grab, money(c.grabIn)], [CH.lm, money(c.lmIn)], ['เจ้าของคืนเงิน', money(c.ownerBack)]], go: 'table' },
-      { icon: 'arrow-up-right', label: `เงินออก ${monthLabel(m)}`, value: money(out), sub: 'จากบัญชีร้าน', rows: [['ค่าของ/ค่าใช้จ่าย', money(c.opPaid)], ['ซื้อทรัพย์สิน', money(c.capex)], ['เจ้าของเบิกเงินเดือน', money(c.drawings)], ['คืนหนี้เจ้าของ', money(c.repay)], ['เจ้าของใช้เงินร้านส่วนตัว', money(c.personal)]], go: 'table' },
+      { icon: 'arrow-down-left', label: `เงินเข้า ${monthLabel(m)}`, value: money(inn), sub: 'เข้าบัญชีร้าน', c: 'g', rows: [['หน้าร้าน + ' + CH.gov, money(c.salesIn)], [CH.grab, money(c.grabIn)], [CH.lm, money(c.lmIn)]], go: 'table' },
+      { icon: 'arrow-up-right', label: `เงินออก ${monthLabel(m)}`, value: money(out), sub: 'จากบัญชีร้าน', rows: [['ค่าของ/ค่าใช้จ่าย', money(c.opPaid)], ['ซื้อทรัพย์สิน', money(c.capex)], ['เจ้าของเบิกเงินเดือน', money(c.drawings)], ['เงินร้านออกให้เจ้าของ', money(c.repay)]], go: 'table' },
       { icon: 'scale', label: 'สุทธิเดือนนี้', value: signed(c.net), neg: c.net < 0, sub: c.net >= 0 ? 'เงินเพิ่มขึ้น' : 'เงินลดลง', c: c.net >= 0 ? 'g' : 'r', rows: [['จากการดำเนินงาน', money(c.op)], ['จากการลงทุน', money(c.inv)], ['จากเงินเจ้าของ', money(c.fin)]], go: 'table' },
       { icon: 'alert-triangle', label: 'ต่างจากนับจริง', value: gap == null ? '–' : signed(gap), neg: gap < 0, sub: gap != null && gap < 0 ? 'ยังหาที่มาไม่ได้' : '', c: gap < 0 ? 'r' : 'n', dot: gap != null && gap < -1000 ? 'r' : null, rows: lines, go: 'recon' },
     ]),

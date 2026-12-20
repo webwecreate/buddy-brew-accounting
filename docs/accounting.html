@@ -438,11 +438,8 @@ input[type="file"] { scroll-margin-top: 90px; }
       <div class="field">
         <label for="owner-type">จะบันทึกอะไร</label>
         <select id="owner-type">
-          <option value="debt_repay">ร้านคืนเงินเจ้าของ</option>
-          <option value="settlement">เจ้าของคืนเงินให้ร้าน</option>
-          <option value="owner_owes_shop">เจ้าของใช้เงินร้านส่วนตัว</option>
-          <option value="shop_owes_owner">เจ้าของจ่ายแทนร้าน (ไม่มีบิล)</option>
-          <option value="offset">หักลบยอดสองฝั่ง (ไม่มีเงินโอน)</option>
+          <option value="debt_repay">เงินร้านออกให้เจ้าของ (คืนหนี้ / ใช้ส่วนตัว)</option>
+          <option value="shop_owes_owner">เจ้าของออกเงินให้ร้าน (ไม่มีบิล / ใส่เงินเข้าร้าน)</option>
           <option value="drawing">เงินเดือนเจ้าของ</option>
         </select>
         <div id="owner-type-hint" class="muted" style="margin-top:4px; font-size:13px;"></div>
@@ -467,6 +464,8 @@ input[type="file"] { scroll-margin-top: 90px; }
     </div>
     <div class="card">
       <label style="margin-bottom:8px; display:block;">รายการล่าสุด</label>
+      <label style="font-weight:normal; display:block; margin-bottom:8px;"><input type="checkbox" id="owner-noslip-only"> แสดงเฉพาะรายการที่ยังไม่มีสลิป</label>
+      <input id="owner-slip-adder" type="file" accept="image/*" multiple style="display:none;">
       <div class="table-scroll">
         <table>
           <thead><tr><th>วันที่</th><th>รายการ</th><th>จำนวน</th><th></th></tr></thead>
@@ -2682,15 +2681,13 @@ document.getElementById('clear-filter-btn').addEventListener('click', () => {
 
 // ---------- Owner <-> shop ledger ----------
 const OWNER_TYPES = {
-  debt_repay:      { label: 'ร้านคืนเงินเจ้าของ', account: 'จ่ายจากบัญชีร้าน', hint: 'ร้านโอนคืนเงินที่เจ้าของเคยออกให้ หรือเจ้าของใช้เงินร้านส่วนตัวแล้วให้นับเป็นการคืน · ยอดร้านค้างเจ้าของลดลง' },
-  settlement:      { label: 'เจ้าของคืนเงินให้ร้าน', account: 'เข้าบัญชีร้าน', hint: 'เจ้าของโอนเงินกลับเข้าร้าน · ยอดเจ้าของค้างร้านลดลง' },
-  owner_owes_shop: { label: 'เจ้าของใช้เงินร้านส่วนตัว', account: 'จ่ายจากบัญชีร้าน', hint: 'ของส่วนตัวที่จ่ายด้วยเงินร้าน และเจ้าของจะคืนทีหลัง · ยอดเจ้าของค้างร้านเพิ่มขึ้น' },
-  shop_owes_owner: { label: 'เจ้าของจ่ายแทนร้าน (ไม่มีบิล)', account: null, hint: 'ใช้เฉพาะตอนที่ยังไม่ได้ลงเป็นรายจ่าย ถ้ามีบิลให้ลงที่ "เพิ่มรายจ่าย" ไม่งั้นจะนับซ้ำ · ยอดร้านค้างเจ้าของเพิ่มขึ้น' },
-  offset:          { label: 'หักลบยอด', account: null, hint: 'เอายอดที่เจ้าของค้างร้าน ไปหักกับยอดที่ร้านค้างเจ้าของ ไม่มีเงินโอนจริง · ลดทั้งสองฝั่งเท่ากัน' },
+  debt_repay:      { label: 'เงินร้านออกให้เจ้าของ', account: 'จ่ายจากบัญชีร้าน', hint: 'ร้านโอนคืนเงินที่เจ้าของเคยออกให้ หรือเจ้าของใช้เงินร้านส่วนตัว (ให้นับเป็นการคืน) · ยอดร้านค้างเจ้าของลดลง' },
+  shop_owes_owner: { label: 'เจ้าของออกเงินให้ร้าน', account: null, hint: 'เจ้าของจ่ายแทนร้านโดยไม่มีบิล หรือใส่เงินเข้าร้าน · ถ้ามีบิลให้ลงที่ "เพิ่มรายจ่าย" ไม่งั้นจะนับซ้ำ · ยอดร้านค้างเจ้าของเพิ่มขึ้น' },
   drawing:         { label: 'เงินเดือนเจ้าของ', account: 'จ่ายจากบัญชีร้าน', hint: 'เงินเดือนหรือเงินที่เจ้าของเบิก ไม่นับเป็นการคืนหนี้' },
 };
 let ownerPhotoBlobs = [];
 let ownerTotals = null;
+let ownerSlipTarget = null;
 
 function ownerToday() {
   const d = new Date();
@@ -2710,9 +2707,6 @@ function updateOwnerForm() {
   document.getElementById('owner-type-hint').textContent = t.hint;
   document.getElementById('owner-account-field').style.display = t.account ? '' : 'none';
   if (t.account) document.getElementById('owner-account-label').textContent = t.account;
-  const amount = document.getElementById('owner-amount');
-  amount.placeholder = document.getElementById('owner-type').value === 'offset' && ownerTotals
-    ? 'หักได้สูงสุด ' + money(Math.max(0, Math.min(ownerTotals.shopOwes, ownerTotals.ownerOwes))) : '';
 }
 
 async function loadOwnerLedger() {
@@ -2739,23 +2733,28 @@ async function loadOwnerLedger() {
   const sum = dir => rows.filter(r => r.direction === dir).reduce((t, r) => t + Number(r.amount), 0);
   const debt = liabRes.data.reduce((t, l) => t + Math.max(0, Number(l.original_amount) - Number(l.paid_amount)), 0);
   const shopOwes = debt + sum('shop_owes_owner') - sum('debt_repay') - sum('offset');
-  const ownerOwes = sum('owner_owes_shop') - sum('settlement') - sum('offset');
-  ownerTotals = { shopOwes, ownerOwes };
-  box.innerHTML = `ร้านค้างเจ้าของ <b>${money(shopOwes)}</b><br>เจ้าของค้างร้าน <b>${money(ownerOwes)}</b><br>สุทธิ ${shopOwes >= ownerOwes ? 'ร้านต้องคืนเจ้าของ' : 'เจ้าของต้องคืนร้าน'} <b>${money(Math.abs(shopOwes - ownerOwes))}</b>`;
+  ownerTotals = { shopOwes };
+  box.innerHTML = `ร้านค้างเจ้าของ <b>${money(shopOwes)}</b>`;
   updateOwnerForm();
-  const recent = rows.filter(r => OWNER_TYPES[r.direction]).slice(0, 30);
+  const noslipOnly = document.getElementById('owner-noslip-only').checked;
+  const recent = rows.filter(r => OWNER_TYPES[r.direction] && (!noslipOnly || !(r.photo_paths || []).length)).slice(0, noslipOnly ? 200 : 40);
   tbody.innerHTML = recent.map(r => `
     <tr>
       <td style="white-space:nowrap;">${r.entry_date ? escapeHtml(r.entry_date) : 'ไม่ได้จดวัน'}</td>
-      <td>${escapeHtml(r.description || '')}<div class="muted" style="font-size:12px;">${OWNER_TYPES[r.direction].label}</div></td>
+      <td>${escapeHtml(r.description || '')}<div class="muted" style="font-size:12px;">OW-${r.id} · ${OWNER_TYPES[r.direction].label}${(r.photo_paths || []).length ? '' : ' · <span style="color:#b26a00;">ยังไม่มีสลิป</span>'}</div></td>
       <td style="white-space:nowrap; text-align:right;">${money(Number(r.amount))}</td>
       <td style="white-space:nowrap;">
         ${(r.photo_paths || []).length ? `<button type="button" class="owner-photo-view" data-id="${r.id}" style="padding:2px 10px; font-size:12px;">สลิป</button>` : ''}
+        <button type="button" class="owner-photo-add" data-id="${r.id}" style="padding:2px 10px; font-size:12px;">แนบสลิป</button>
         <button type="button" class="owner-void" data-id="${r.id}" style="padding:2px 10px; font-size:12px;">ลบ</button>
       </td>
     </tr>`).join('') || '<tr><td colspan="4" class="muted">ยังไม่มีรายการ</td></tr>';
   tbody.querySelectorAll('.owner-photo-view').forEach(b => b.addEventListener('click', () => {
     viewPhotosInModal(recent.find(r => String(r.id) === b.dataset.id).photo_paths);
+  }));
+  tbody.querySelectorAll('.owner-photo-add').forEach(b => b.addEventListener('click', () => {
+    ownerSlipTarget = recent.find(r => String(r.id) === b.dataset.id);
+    document.getElementById('owner-slip-adder').click();
   }));
   tbody.querySelectorAll('.owner-void').forEach(b => b.addEventListener('click', async () => {
     const r = recent.find(x => String(x.id) === b.dataset.id);
@@ -2774,6 +2773,32 @@ function resetOwnerPhotos() {
 }
 
 document.getElementById('owner-type').addEventListener('change', updateOwnerForm);
+document.getElementById('owner-noslip-only').addEventListener('change', loadOwnerLedger);
+document.getElementById('owner-slip-adder').addEventListener('change', async (e) => {
+  const row = ownerSlipTarget;
+  const rawFiles = Array.from(e.target.files || []);
+  if (!row || rawFiles.length === 0) return;
+  const files = await previewPhotosBeforeConfirm(rawFiles);
+  e.target.value = '';
+  if (!files) return;
+  const paths = [];
+  try {
+    const blobs = await Promise.all(files.map(f => downscaleImage(f)));
+    for (let i = 0; i < blobs.length; i++) {
+      const path = `owner-ledger/OW-${row.id}-${Date.now()}-${i}.jpg`;
+      const { error } = await sbClient.storage.from('receipts').upload(path, blobs[i], { contentType: 'image/jpeg' });
+      if (error) throw error;
+      paths.push(path);
+    }
+    const { error } = await sbClient.from('owner_account_entries').update({ photo_paths: (row.photo_paths || []).concat(paths) }).eq('id', row.id);
+    if (error) throw error;
+    loadOwnerLedger();
+  } catch (err) {
+    console.error(err);
+    if (paths.length) await sbClient.storage.from('receipts').remove(paths);
+    alert('แนบสลิปไม่สำเร็จ: ' + (err.message || String(err)));
+  }
+});
 document.getElementById('clear-owner-photos-btn').addEventListener('click', resetOwnerPhotos);
 document.getElementById('owner-photo-input').addEventListener('change', async (e) => {
   const rawFiles = Array.from(e.target.files || []);
@@ -2804,12 +2829,6 @@ document.getElementById('save-owner-btn').addEventListener('click', async () => 
   const acct = paymentAccounts.find(a => a.id === document.getElementById('owner-account').value);
   if (!date || !(amount > 0)) return fail('ใส่วันที่และจำนวนเงินให้ครบ');
   if (t.account && !acct) return fail('เลือกบัญชีร้านก่อน');
-  if (direction === 'offset') {
-    if (!ownerTotals) return fail('ยังโหลดยอดค้างไม่ได้ ลองเปิดแท็บนี้ใหม่');
-    const max = Math.max(0, Math.min(ownerTotals.shopOwes, ownerTotals.ownerOwes));
-    if (amount > max + 0.005) return fail('หักได้ไม่เกิน ' + money(max));
-    if (!confirm(`หักลบ ${money(amount)}\nร้านค้างเจ้าของ ${money(ownerTotals.shopOwes)} → ${money(ownerTotals.shopOwes - amount)}\nเจ้าของค้างร้าน ${money(ownerTotals.ownerOwes)} → ${money(ownerTotals.ownerOwes - amount)}`)) return;
-  }
   btn.disabled = true;
   banner.style.display = 'none';
   const paths = [];
