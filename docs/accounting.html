@@ -27,6 +27,9 @@
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary:hover { opacity: 0.9; }
   button:disabled { opacity: 0.5; cursor: default; }
+  /* ปุ่มปิดดูรูปสลิป: พื้นแดง อักษรขาว หาเจอง่ายบนพื้นดำของ modal */
+  button.close-red { background: var(--danger); border-color: var(--danger); color:#fff; font-weight:600; }
+  button.close-red:hover { background:#8a2424; }
   input, select, textarea { width:100%; box-sizing:border-box; padding:9px 10px; border-radius:8px; border:0.5px solid var(--border-strong); font-size:14px; font-family:inherit; color:var(--text-primary); background:#fff; }
   label { display:block; font-size:12px; color:var(--text-secondary); margin-bottom:4px; }
   .field { margin-bottom:12px; }
@@ -553,7 +556,7 @@ input[type="file"] { scroll-margin-top: 90px; }
 <div id="photo-view-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.85); z-index:1000; padding:16px; overflow-y:auto;">
   <div id="photo-view-images" style="display:flex; flex-direction:column; gap:12px; align-items:center; max-width:480px; margin:0 auto;"></div>
   <div style="position:sticky; bottom:0; display:flex; gap:10px; max-width:480px; margin:16px auto 0; background:var(--surface-2); padding:10px; border-radius:12px;">
-    <button id="photo-view-close-btn" type="button" style="flex:1;">ปิด</button>
+    <button id="photo-view-close-btn" class="close-red" type="button" style="flex:1;">ปิด</button>
   </div>
 </div>
 
