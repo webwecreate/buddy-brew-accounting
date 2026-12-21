@@ -1314,7 +1314,7 @@ function renderBalance(v) {
           <div><span>ส่วนของเจ้าของจากงบดุล (ทรัพย์สิน − หนี้)</span><span class="${equity < 0 ? 'neg' : ''}">${baht(equity)}</span></div>
           <div class="total"><span>ส่วนต่างที่ยังกระทบยอดไม่ได้</span><span class="${equity - eq.books < 0 ? 'neg' : ''}">${baht(equity - eq.books)}</span></div>
         </div>
-        <p class="sub" style="margin-top:6px">ถ้าทุกรายการลงครบ สองบรรทัดนี้ต้องเท่ากัน ส่วนต่างคือเงินที่ยังหาที่มาไม่เจอหรือรายการที่ยังไม่ได้ลง (บิลหลัง 9 พ.ย., ค่าน้ำไฟ พ.ค.–ก.ย., เงินเดือน มิ.ย.–ก.ค., ยอดตั้งต้นเงินสด) — ดูหน้ากระแสเงินสด</p>
+        <p class="sub" style="margin-top:6px">ถ้าทุกรายการลงครบ สองบรรทัดนี้ต้องเท่ากัน ส่วนต่างคือเงินที่ยังหาที่มาไม่เจอหรือรายการที่ยังไม่ได้ลง (บิลหลัง 9 พ.ย., เงินเดือน มิ.ย.–ก.ค., ยอดตั้งต้นเงินสด) — ดูหน้ากระแสเงินสด</p>
       </div>
     </div>`;
   v.querySelectorAll('[data-goto]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); state.tab = a.dataset.goto; render(); }));
@@ -1584,7 +1584,7 @@ function renderRoi(v, lad, S0) {
         <div><span>หักเงินเดือน ${baht(sal)} (ขั้นเป้าที่เลือก)</span><span class="${avgNet - sal < 0 ? 'neg' : ''}">${baht(avgNet - sal)}</span></div>
         <div class="total"><span>ROI ต่อปี หลังเงินเดือน</span><span class="${avgNet - sal < 0 ? 'neg' : ''}">${pct((avgNet - sal) * 12 / invested)}</span></div>
       </div>
-      <p class="sub" style="margin-top:8px">กำไรเฉลี่ยยังไม่รวมค่าน้ำไฟ พ.ค.–ก.ย. ที่ยังไม่ได้ลงบิล · ROI ก่อนเงินเดือนคือผลตอบแทนรวมค่าแรงของคุณเอง ส่วนหลังเงินเดือนคือผลตอบแทนของเงินลงทุนจริง</p></div>
+      <p class="sub" style="margin-top:8px">กำไรเฉลี่ยใช้ค่าน้ำ-ไฟตามบิลจริงที่ลงแล้ว (ไม่ใช้ค่าประมาณ) · ROI ก่อนเงินเดือนคือผลตอบแทนรวมค่าแรงของคุณเอง ส่วนหลังเงินเดือนคือผลตอบแทนของเงินลงทุนจริง</p></div>
     <div class="card" id="roi-new"><h2>ประเมินการลงทุนใหม่</h2><p class="sub">เช่น ซื้ออุปกรณ์/ขยายเมนู · ใช้กำไรส่วนเกิน ${pct(lad.ratio)} ของยอดหน้าร้าน และวันเปิด ${state.sim.days} วัน/เดือนจากตัวจำลองด้านบน</p>
       ${num1('inv', 'เงินลงทุน', '฿')}
       ${num1('life', 'อายุใช้งาน', 'เดือน')}
@@ -1680,7 +1680,7 @@ function renderCash(v) {
           <div><span>เงินสดตามบัญชี ณ สิ้น ${monthLabelLong(atM.m)}</span><span>${baht(atM.close)}</span></div>
           <div><span>นับได้จริง (ล่าสุด ${thDate(balDate)})</span><span>${baht(actual)}</span></div>
           <div class="total"><span>ส่วนต่างที่ยังหาที่มาไม่ได้</span><span class="${gap < 0 ? 'neg' : ''}">${baht(gap)}</span></div></div>
-          <p class="sub" style="margin-top:8px">ติดลบ = เงินจริงน้อยกว่าที่บัญชีบอก · สาเหตุที่รู้แล้วยังไม่ได้ลง: บิลซื้อหลัง 9 พ.ย. (≈ 8,000–11,000), เงินเดือน มิ.ย.–ก.ค. (ยังไม่ทราบยอด), ค่าน้ำไฟ พ.ค.–ก.ย. (ถ้าจ่ายจากบัญชีร้าน) · ยอดขาย พ.ย. มีถึง 26 พ.ย. · ส่วนที่เหลือต้องดู statement SCB / KTB / กรุงศรี</p>` : '<p class="sub">ยังไม่มียอดนับเงิน</p>'}
+          <p class="sub" style="margin-top:8px">ติดลบ = เงินจริงน้อยกว่าที่บัญชีบอก · สาเหตุที่รู้แล้วยังไม่ได้ลง: บิลซื้อหลัง 9 พ.ย. (≈ 8,000–11,000), เงินเดือน มิ.ย.–ก.ค. (ยังไม่ทราบยอด) · ยอดขาย พ.ย. มีถึง 26 พ.ย. · ส่วนที่เหลือต้องดู statement SCB / KTB / กรุงศรี</p>` : '<p class="sub">ยังไม่มียอดนับเงิน</p>'}
       </div>
       <div class="card"><h2>อ่านอย่างไร</h2>
         <div class="lines">
