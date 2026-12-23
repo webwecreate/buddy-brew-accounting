@@ -384,7 +384,7 @@ input[type="file"] { scroll-margin-top: 90px; }
       </div>
       <div class="table-scroll">
         <table>
-          <thead><tr><th>ชื่อ</th><th>หมวด</th><th>ราคาซื้อ</th><th>ผู้ขาย</th><th>จ่ายจากบัญชี</th><th>ค่าเสื่อมสะสม</th><th>คงเหลือ</th><th>สถานะ</th><th></th></tr></thead>
+          <thead><tr><th>เลขที่</th><th>ชื่อ</th><th>หมวด</th><th>วันที่ซื้อ</th><th>ราคาซื้อ</th><th>ผู้ขาย</th><th>จ่ายจากบัญชี</th><th>ค่าเสื่อมสะสม</th><th>คงเหลือ</th><th>สถานะ</th><th></th></tr></thead>
           <tbody id="asset-list-tbody"></tbody>
         </table>
       </div>
@@ -1913,6 +1913,8 @@ let liabilitiesList = [];
 
 const creditorTypeLabel = { vendor: 'ผู้ขาย', owner: 'เจ้าของร้าน', bank: 'ธนาคาร', other: 'อื่นๆ' };
 const assetCategoryLabel = { equipment: 'อุปกรณ์', decor: 'ตกแต่ง' };
+// running number shown as A-0001 (same idea as E-0001 for expenses); '—' until the asset_no migration has run
+const assetNo = a => a.asset_no ? 'A-' + String(a.asset_no).padStart(4, '0') : '—';
 
 // pure function of price/date/useful-life, no child table to aggregate, so computed at
 // display time rather than stored - unlike liabilities.paid_amount, which IS trigger-maintained
@@ -1970,8 +1972,10 @@ function renderAssetList() {
     const acct = paymentAccounts.find(p => p.id === a.payment_account_id);
     return `
       <tr>
+        <td style="white-space:nowrap;"><strong title="เลขที่ทรัพย์สิน ใช้อ้างอิงกับสลิปและหน้าตรวจบัญชี">${assetNo(a)}</strong></td>
         <td>${a.name}</td>
         <td>${assetCategoryLabel[a.category] || a.category}</td>
+        <td style="white-space:nowrap;">${a.purchase_date || '—'}</td>
         <td>${money(a.purchase_price)}</td>
         <td>${a.vendor || '—'}</td>
         <td>${acct ? acct.label_th : '—'}</td>
@@ -1985,7 +1989,7 @@ function renderAssetList() {
           <button data-id="${a.id}" class="delete-asset-btn" type="button">ลบ</button>
         </td>
       </tr>
-      <tr id="asset-photos-row-${a.id}" style="display:none;"><td colspan="9"></td></tr>
+      <tr id="asset-photos-row-${a.id}" style="display:none;"><td colspan="11"></td></tr>
     `;
   }).join('');
   tbody.querySelectorAll('.dispose-asset-btn').forEach(btn => {
@@ -2138,7 +2142,7 @@ function populateAssetLinkSelect() {
   const sel = document.getElementById('liab-asset-link');
   const prev = sel.value;
   sel.innerHTML = '<option value="">— ไม่ผูกกับทรัพย์สิน —</option>' +
-    assetsList.map(a => `<option value="${a.id}">${a.name}</option>`).join('');
+    assetsList.map(a => `<option value="${a.id}">${a.asset_no ? assetNo(a) + ' ' : ''}${a.name}</option>`).join('');
   sel.value = prev;
 }
 
