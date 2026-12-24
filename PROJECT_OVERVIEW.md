@@ -160,11 +160,13 @@ trigger `trg_recalc_liability_paid_amount` → คำนวณ `liabilities.paid
 
 ## 8. RLS model
 
-ทุกตารางในระบบนี้ (ไม่มีข้อยกเว้น): เปิด RLS + policy `for all to authenticated using (true) with check (true)` — โมเดล "login แล้วผ่าน Supabase Auth = staff ที่เชื่อถือได้" ยังไม่มีตาราง role แยก (ถ้ามี staff/role table ในอนาคตค่อยจำกัดสิทธิ์ละเอียดขึ้น)
+**เจ้าของเท่านั้น (ตั้งแต่ 2026-12-24, migration `20261224100000_accounting_owner_only.sql`)**: 13 ตารางบัญชีเดิม (`expenses`, `expense_items`, `expense_receipts`, `expense_categories`, `income_entries`, `income_channels`, `payment_accounts`, `products`, `assets`, `asset_receipts`, `liabilities`, `liability_payments`, `liability_payment_receipts`) และรูปใน bucket `receipts` ใช้ได้เฉพาะบัญชีที่มี role `owner` ใน `app_user_roles` ผ่าน `has_app_role()` · เดิมเปิดให้ทุกบัญชีที่ login ได้ ซึ่งรวมบัญชีพนักงาน CRM เพราะใช้ Supabase project เดียวกัน
 
-**ต่างจาก CRM repo ตรงนี้**: CRM มี `menu_items`/`bean_options` ที่เปิดให้ `anon` อ่านได้ (เพราะ Staff Panel ยังไม่มี login ตอนนั้น) — **ระบบนี้ไม่มีข้อยกเว้นแบบนั้นเลย ไม่มี anon access ที่ตารางไหนทั้งสิ้น** เพราะเป็นข้อมูลการเงินล้วนๆ (ทดสอบยืนยันแล้วว่า anon key เจอ "permission denied" ทุกตาราง)
-
-Storage bucket `receipts` (private) ก็ใช้โมเดลเดียวกัน — policy จำกัดที่ `authenticated` เท่านั้น
+- ตารางใหม่ทุกตาราง: เปิด RLS + policy ที่ใช้ `has_app_role()` เสมอ **ห้ามใช้ `using (true)` กับ `authenticated`** (login ได้ ไม่ได้แปลว่าเป็นคนที่ไว้ใจได้)
+- ตาราง dashboard (POS, Grab, แผน, บัญชีเจ้าของ): อ่าน = owner/manager, แก้ = owner
+- ไม่มี anon access ที่ตารางบัญชีใดๆ (ต่างจาก CRM ที่เปิด `menu_items`/`bean_options` ให้ anon อ่าน)
+- policy ของ `storage.objects` ยังใช้ชื่อเดิม ("receipts authenticated ...") เพราะ Supabase ไม่ให้เปลี่ยนชื่อ แต่กฎข้างในเป็น owner only แล้ว
+- ให้สิทธิ์คนอื่นเพิ่ม = เพิ่มแถวใน `app_user_roles` + migration ใหม่ที่ขยาย policy
 
 ---
 
