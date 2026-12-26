@@ -5,9 +5,13 @@
 // uses to prefill the expense-items form. Staff always review/edit before saving —
 // this function only ever proposes a prefill, it never writes to the database itself.
 //
-// Requires a logged-in staff session (Supabase email/password) — see the
-// auth.getUser() check below. The anon key alone is not enough to call this
+// Requires a logged-in OWNER session (Supabase email/password + app_user_roles) — see the
+// checks below. The anon key or another account is not enough to call this
 // (it costs real money per call against the Anthropic API).
+//
+// Body: { image_base64, media_type }                      one picture (accounting.html)
+//    or { images: [{ data, media_type }], kind }          up to 4 pictures of ONE bill (office.html)
+// kind "slip" reads a bank transfer slip instead: only date and amount come back.
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -57,9 +61,17 @@ Deno.serve(async (req) => {
     if (authError || !user) {
       return jsonResponse({ ok: false, error: "staff login required" }, 401);
     }
+    const { data: roles, error: roleError } = await supabase.from("app_user_roles").select("role").eq("user_id", user.id).eq("role", "owner").limit(1);
+    if (roleError || !roles?.length) {
+      return jsonResponse({ ok: false, error: "เฉพาะเจ้าของเท่านั้น" }, 403);
+    }
 
-    const { image_base64, media_type } = await req.json();
-    if (!image_base64 || !media_type) {
+    const body = await req.json();
+    const slip = body.kind === "slip";
+    const images: { data: string; media_type: string }[] = (Array.isArray(body.images) && body.images.length
+      ? body.images
+      : [{ data: body.image_base64, media_type: body.media_type }]).slice(0, 4);
+    if (images.some((i) => !i?.data || !i?.media_type)) {
       return jsonResponse({ ok: false, error: "missing image_base64 or media_type" }, 400);
     }
 
@@ -70,7 +82,7 @@ Deno.serve(async (req) => {
     }
 
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15000);
+    const timeout = setTimeout(() => controller.abort(), 45000);
 
     let anthropicRes: Response;
     try {
@@ -84,7 +96,7 @@ Deno.serve(async (req) => {
         },
         body: JSON.stringify({
           model: ANTHROPIC_MODEL,
-          max_tokens: 1536,
+          max_tokens: 4096,
           tool_choice: { type: "tool", name: "extract_receipt" },
           tools: [
             {
@@ -107,13 +119,21 @@ Deno.serve(async (req) => {
                     enum: ["high", "medium", "low"],
                     description: "Overall confidence that the extracted items and prices are accurate",
                   },
+                  total: {
+                    type: ["number", "null"],
+                    description: slip ? "Amount transferred in THB (without fee)" : "Grand total actually paid, as printed at the bottom of the bill (after discount and shipping)",
+                  },
+                  discount: { type: ["number", "null"], description: "Discount on the whole bill in THB (positive number), only if printed as a separate amount and not already inside the line prices" },
+                  shipping: { type: ["number", "null"], description: "Shipping fee in THB, only if printed as a separate amount" },
                   items: {
                     type: "array",
-                    description: "One entry per distinct line item on the receipt. Empty array if the receipt is unreadable.",
+                    description: slip ? "Always an empty array for a transfer slip" : "One entry per distinct line item on the receipt. Empty array if the receipt is unreadable.",
                     items: {
                       type: "object",
                       properties: {
                         item_name: { type: "string" },
+                        raw_text: { type: "string", description: "The line exactly as printed on the receipt" },
+                        unsure: { type: "boolean", description: "true when the name, quantity or price of this line is hard to read or was guessed" },
                         quantity: { type: "number" },
                         unit_price: { type: "number", description: "Price per unit in THB, not the line total" },
                         category_guess: { type: "string", enum: EXPENSE_CATEGORY_KEYS },
@@ -130,15 +150,18 @@ Deno.serve(async (req) => {
             {
               role: "user",
               content: [
-                { type: "image", source: { type: "base64", media_type, data: image_base64 } },
+                ...images.map((i) => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })),
                 {
                   type: "text",
-                  text:
-                    "This is a receipt from a purchase for a small Thai coffee shop (Buddy Brew). " +
+                  text: slip
+                    ? "This is a Thai bank transfer slip. Return the transfer date in expense_date, the transferred amount in total, the receiver's name in vendor_guess, and an empty items array."
+                    : "This is a receipt from a purchase for a small Thai coffee shop (Buddy Brew). " +
                     "Extract every line item you can read (item name, quantity, unit price) and guess the " +
                     "best matching expense category per item. If unit price isn't printed but a line total is, " +
                     "divide by quantity to get unit price. If you truly cannot read the receipt, return an empty " +
-                    "items array with confidence 'low'.",
+                    "items array with confidence 'low'. " +
+                    "Several pictures belong to the same bill: list each line once even if it shows in two pictures. " +
+                    "Return the printed grand total in total. Set unsure on every line you could not read clearly; do not invent prices.",
                 },
               ],
             },
@@ -168,8 +191,11 @@ Deno.serve(async (req) => {
       vendor_guess: extracted.vendor_guess ?? null,
       expense_date: extracted.expense_date ?? null,
       confidence: extracted.confidence ?? "low",
+      total: extracted.total ?? null,
+      discount: extracted.discount ?? null,
+      shipping: extracted.shipping ?? null,
       items: Array.isArray(extracted.items) ? extracted.items : [],
-      warning: (extracted.items ?? []).length === 0 ? "อ่านใบเสร็จไม่ชัด กรุณากรอกเอง" : null,
+      warning: !slip && (extracted.items ?? []).length === 0 ? "อ่านใบเสร็จไม่ชัด กรุณากรอกเอง" : null,
     });
   } catch (err) {
     console.error("unhandled error:", err);
